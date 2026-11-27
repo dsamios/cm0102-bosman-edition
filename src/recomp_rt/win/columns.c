@@ -230,7 +230,7 @@ static void columns_off(void) { cols.pending = 0; cols.area = -1; }
 /* --- The tactics screen. --- */
 
 typedef struct { int row, index; uint32_t tactics; } TacticsRow;
-static TacticsRow tactics_rows[24];
+static TacticsRow tactics_rows[BENCH_TARGET_PLAYERS];
 static int tactics_count, tactics_building;
 
 void o_008aadb0(void);
@@ -240,7 +240,7 @@ void o_008aadb0(void);
 RT_WRAP(008aadb0, tactics_status)
 {
     if (tactics_building && cols.area >= 0 && rd32(g_mem, cpu.esp) == rt_site_tactics_status &&
-        tactics_count < 24) {
+        tactics_count < BENCH_TARGET_PLAYERS) {
         TacticsRow *r = &tactics_rows[tactics_count++];
         r->row = (int)cpu.ebp;
         r->index = (int8_t)cpu.esi;
@@ -304,7 +304,10 @@ RT_WRAP(00899ea0, tactics_build)
 
 /* --- The Player Ratings view. --- */
 
-static struct { int area, widget[2][20]; uint32_t summary; } ratings = {-1, {{0}}, 0};
+static struct {
+    int area, widget[2][BENCH_TARGET_PLAYERS];
+    uint32_t summary, rows;
+} ratings = {.area = -1};
 
 /* The condition of the player in a row of the view, in per cent, or -1. The view reads its rows from the
  * match summary (0x722ed0: summary + 0x190 + team * 0x625 + row * 0x49, person number at +0, 0xfb at
@@ -314,7 +317,7 @@ static struct { int area, widget[2][20]; uint32_t summary; } ratings = {-1, {{0}
  * the person, so the rows of both teams line up whatever the order. */
 static int ratings_condition(int team, int row)
 {
-    uint32_t rec = ratings.summary + 0x190u + (uint32_t)team * 0x625u + (uint32_t)row * 0x49u;
+    uint32_t rec = rt_bench_record_row_at(ratings.summary, (uint32_t)team, (uint32_t)row);
     if (rd8(g_mem, rec + 0x1d) == 0xfb) return -1;
     int32_t id = (int32_t)rd32(g_mem, rec);
     if (id < 0) return -1;      /* players of clubs outside the chosen leagues have a number past the
@@ -322,8 +325,9 @@ static int ratings_condition(int team, int row)
     uint32_t person = rd32(g_mem, PERSONS) + (uint32_t)id * 0x6eu;
     uint32_t match = rd32(g_mem, MATCH);
     if (!match) return -1;
-    for (uint32_t k = 0; k < 40; k++) {
-        uint32_t m = match + 0x4796u + k * 0x1beu;
+    uint32_t bank = match + rt_bench_engine_bank();
+    for (uint32_t k = 0; k < 2 * rt_bench_engine_rows(); k++) {
+        uint32_t m = bank + k * BENCH_PLAYER_BYTES;
         if (rd8(g_mem, m + 0x19) == 0xfb || rd32(g_mem, m + 0x69) != person) continue;
         uint32_t bits = rd32(g_mem, m + 0x4d);
         float f;
@@ -347,7 +351,7 @@ static void ratings_refresh(void)
     if (ratings.area < 0) return;
     scratch_keep();
     for (int team = 0; team < 2; team++)
-        for (int row = 0; row < 20; row++) {
+        for (uint32_t row = 0; row < ratings.rows; row++) {
             int w = ratings.widget[team][row];
             if (!widget_ok(w, team * 9 + RATINGS_CONDITION, row)) {
                 ratings.area = -1;
@@ -387,9 +391,10 @@ RT_WRAP(00722ed0, ratings_build)
     if (rt_unwinding || area < 0) return;
     uint32_t slot0 = node_slot(0);
     ratings.summary = slot0 ? rd32(g_mem, slot0 + 0x5f) : node_slot(0x20);
+    ratings.rows = rt_bench_ratings_rows(ratings.summary);
     scratch_keep();
     for (int team = 0; team < 2; team++)
-        for (int row = 0; row < 20; row++)
+        for (uint32_t row = 0; row < ratings.rows; row++)
             ratings.widget[team][row] = label(area, team * 9 + RATINGS_CONDITION, row, 0xc, 2, rd16(g_mem, YELLOW), "");
     scratch_restore();
     ratings.area = area;

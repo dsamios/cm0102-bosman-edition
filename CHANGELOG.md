@@ -2,6 +2,12 @@
 
 CM 01/02 Bosman Edition uses semantic versioning. A patch release (0.1.1) fixes bugs. A minor release (0.2.0) adds features. A major release (1.0.0 and later) can break saved games or settings. Releases below 1.0.0 are test releases.
 
+## Unreleased
+
+- The Squads tab can set up to 15 named substitutes and up to 9 substitutions. Manual limits apply to new competitive fixtures and friendlies. The 2026/27 preset uses the competition's counts from the rules table.
+- Squad selection, the Assistant, live Player Ratings, Team Stats and saved-match tactics support up to 26 players per team. Scouts consider due requests for players named anywhere on the bench.
+- Existing fixtures retain their limits when reloaded. Older releases can read the save with their original selection and match-detail limits. Network games continue to exchange up to 16 players per side.
+
 ## 0.7.3 (pre-release)
 
 Leagues play their real promotion and relegation places in more nations, and closed leagues such as MLS and the A-League take and lose clubs in their real seasons. This release also adds squad numbers from 1 to 99 and fixes faults in the news, Save Game, history and competition screens. One new line in `settings.txt`: `squad_numbers_99`.

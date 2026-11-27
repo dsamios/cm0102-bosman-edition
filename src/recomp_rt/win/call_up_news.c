@@ -110,7 +110,8 @@ RT_WRAP(006e2000, pick_players)
     static int on = -1;
     if (on < 0) { const char *v = getenv("RECOMP_TEST_REPEAT_PICK"); on = v && *v == '1'; }
     uint32_t from = rd32(g_mem, cpu.esp), out = rt_arg(5), places = rt_arg(3) & 0xffu;
-    o_006e2000();
+    uint32_t side = rt_bench_engine_probe ? rt_arg(8) : 0;
+    rt_bench_with_fixture_rows(side ? rd32(g_mem, side + 0x37) : 0, o_006e2000);
     if (rt_unwinding || !on || from != PICK_FROM_SELECT || places < 3) return;
     /* A player of the human manager's club (the manager of the screen's player slot, 0xb74c26 + slot * 0x300 with
      * the slot at 0xb77c7a; club +0x39, else +0x24 as holiday_next.c), so that the item reaches the text writer. */

@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include "bench_layout.h"
 #include <string.h>
 
 typedef struct {

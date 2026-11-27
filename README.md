@@ -80,6 +80,42 @@ cmake --build build -j 8 --target cm0102_recomp
 
 The first command checks each file against [`tools/clean_files/manifest.tsv`](tools/clean_files/manifest.tsv) and needs `bsdtar` and `unshield`. The build needs CMake 3.20, a C compiler, Python 3 with `capstone`, and SDL2. [`tools/release/make_release.sh`](tools/release/make_release.sh) makes the Mac, Windows and Linux downloads.
 
+## Custom substitution limits
+
+To play 2001/02 with each competition's **2026/27 substitution and bench counts**, open
+**Bosman Edition Options → Squads** and set **2026/27 subs rules** to **On**, restart the game and
+create a new game. This keeps the 2001 dates, database and other rules. The preset overrides both
+manual count settings, works with Changing rules on or off, and keeps using 2026/27 counts in later
+seasons. Unknown counts use the latest known modern count in the rules table, where available;
+otherwise the existing competition count stays. This requires the rules table at `Seasons/rules.tsv`
+in the game folder (included in packaged releases).
+
+```ini
+modern_substitutions = on
+```
+
+In Bosman Edition Options, open **Squads** and click **Change** beside **Substitutions** and
+**Players on bench**. Substitutions cycles through Competition and 0 to 9, and Players on bench cycles
+through Competition and 0 to 15. Competition uses the applicable fixture rules. The number of
+substitutions allowed is limited to the bench size. Manual settings apply to both teams in new competitive
+fixtures and friendlies. The 2026/27 preset uses the usual friendly limits when the table has no entry.
+
+You can also edit `settings.txt` in the save folder while the game is closed:
+
+```ini
+substitutions = 5
+bench_size = 15
+```
+
+Restart after changing the settings and start a new game to apply them to every new fixture. Existing
+fixtures keep their stored limits when you reload a save. A bench of 15 allows 26 players per team on
+the squad and tactics screens, in the match engine and in match details. Older versions can open these
+saves with their original selection and match-detail limits.
+
+The host's choices apply in network games, which exchange at most 16 players per side. The options
+change the counts only, without adding substitution windows, extra-time allowances or concussion
+substitutes.
+
 ## Report a problem
 
 Open an [issue](https://github.com/maxevans60/cm0102-bosman-edition/issues/new/choose) with your computer, the game version and what you did before it happened. For a display problem, press Ctrl+Shift+D in the game (Cmd+Shift+D on a Mac) and paste the report it copies to the clipboard.

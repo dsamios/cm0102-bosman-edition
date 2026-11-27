@@ -77,6 +77,9 @@ static void check_defaults(void)
     CHECK(options_bool(OPT_CHANGING_RULES) == 1);
     CHECK(options_bool(OPT_ONLINE_PLAY) == 1);
     CHECK(options_bool(OPT_SQUAD_NUMBERS_99) == 0);
+    CHECK(options_enum(OPT_SUBSTITUTIONS) == 0);
+    CHECK(options_enum(OPT_BENCH_SIZE) == 0);
+    CHECK(options_bool(OPT_MODERN_SUBSTITUTIONS) == 0);
     CHECK(options_enum(OPT_DATABASE) == DATABASE_3960);
     CHECK(!strcmp(options_string(OPT_DATABASE), "3.9.60"));   /* item 11 of 0.6.1: the original data */
     CHECK(options_enum(OPT_SEASON) == 0 && !strcmp(options_string(OPT_SEASON), "2001/02"));
@@ -343,6 +346,13 @@ int main(void)
             CHECK(options_set(oid, "  /Users/me/My Saves ") == 1 && !strcmp(options_string(oid), "/Users/me/My Saves"));
         } else if (!strcmp(options_name(oid), "database")) {
             CHECK(options_set(oid, "folder:Mixed Case") == 1 && options_enum(oid) == DATABASE_CUSTOM);
+        } else if (oid == OPT_SUBSTITUTIONS) {
+            CHECK(options_set(oid, "5") == 1 && options_enum(oid) == 6);
+            CHECK(options_set(oid, "12") == 0 && options_enum(oid) == 6);   /* the fixture holds at most 9 used */
+        } else if (oid == OPT_BENCH_SIZE) {
+            CHECK(options_set(oid, "5") == 1 && options_enum(oid) == 6);
+            CHECK(options_set(oid, "15") == 1 && options_enum(oid) == 16);  /* the bench of 15 */
+            CHECK(options_set(oid, "16") == 0 && options_enum(oid) == 16);
         } else if (!strcmp(options_name(oid), "season")) {
             CHECK(options_set(oid, "2026/27") == 1 && options_enum(oid) == 25);
         } else {

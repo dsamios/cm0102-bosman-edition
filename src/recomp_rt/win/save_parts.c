@@ -365,7 +365,8 @@ typedef struct {
 
 /* The rows of merged parts whose type matches pattern, and in *singles the count of other rows that match it. -1 when
  * the file is no container. */
-static int merged_rows(const char *host, const char *pattern, Row **rows, int *compressed, int *singles)
+static int merged_rows(const char *host, const char *pattern, Row **rows, int *compressed, int *singles,
+                       int *expanded_bench)
 {
     *rows = NULL;
     *singles = 0;
@@ -390,6 +391,8 @@ static int merged_rows(const char *host, const char *pattern, Row **rows, int *c
         char name[NAME_SIZE];
         memcpy(name, row + ROW_NAME, NAME_SIZE - 1);
         name[NAME_SIZE - 1] = 0;
+        if (expanded_bench && (!strcasecmp(name, "bosman_bench.dat") || !strcasecmp(name, "bosman_match_rows.dat")))
+            *expanded_bench = 1;
         if (!ends_with(name, ENDING)) {
             *singles += glob(pattern, name);
             continue;
@@ -469,18 +472,47 @@ static int extract(const char *host, int compressed, const Row *row, const char 
 
 void o_00933320(void);
 
+/* The extracted fixtures_<year>.tmp start with a count and 0x4f-byte records (0x5ac3b0).
+ * A save can contain wide fixtures while its selection and match records still have no extra rows. */
+static void find_expanded_fixture(const char *name, const char *path, void *ctx)
+{
+    (void)name;
+    int *expanded = ctx;
+    if (*expanded) return;
+    int fd = host_open(path, O_RDONLY, 0);
+    if (fd < 0) return;
+    enum { FIXTURE_BYTES = 0x4f, BATCH = 256 };
+    uint8_t head[4], fixtures[BATCH][FIXTURE_BYTES];
+    uint32_t count = host_read(fd, head, sizeof head) == sizeof head ? rd32(head, 0) : 0;
+    while (count && !*expanded) {
+        uint32_t n = count < BATCH ? count : BATCH;
+        long bytes = host_read(fd, fixtures, n * FIXTURE_BYTES);
+        if (bytes != (long)(n * FIXTURE_BYTES)) break;
+        for (uint32_t i = 0; i < n; i++)
+            if ((fixtures[i][0x4d] & 0xfu) > BENCH_LEGACY_PLAYERS - 11) {
+                *expanded = 1;
+                break;
+            }
+        count -= n;
+    }
+    host_close(fd);
+}
+
 /* zextract_matching_files, cdecl (archive, folder, pattern): 1 when a file was written. The load fails on 0
  * (0x82acc6). */
 RT_WRAP(00933320, extract_matching_files)
 {
     char archive[1024], dir[1024], pattern[NAME_SIZE], host[2048];
+    int check_bench = rd32(g_mem, cpu.esp) == 0x82acc1u && !rt_bench_engine_probe && !getenv("RECOMP_BENCH_LAYOUT");
+    int expanded_bench = 0;
     snprintf(archive, sizeof archive, "%.1023s", win_str(rt_arg(0)));
     snprintf(dir, sizeof dir, "%.1023s", win_str(rt_arg(1)));
     snprintf(pattern, sizeof pattern, "%.259s", win_str(rt_arg(2)));
     o_00933320();
     if (rt_unwinding || !win_existing_file(archive, host, sizeof host)) return;
     Row *rows;
-    int compressed = 0, singles, n = merged_rows(host, pattern, &rows, &compressed, &singles), files = 0, bad = 0;
+    int compressed = 0, singles, files = 0, bad = 0;
+    int n = merged_rows(host, pattern, &rows, &compressed, &singles, check_bench ? &expanded_bench : NULL);
     /* The original gives 0 when it could not write a file of a part of its own (0x93352d..0x9335ce): the load
      * fails then, merged parts or not. */
     int failed = n > 0 && singles && !cpu.eax;
@@ -496,6 +528,12 @@ RT_WRAP(00933320, extract_matching_files)
         fprintf(stderr, "recomp: save parts: %d merged parts gave %d temporary files in %s\n", n, files, dir);
     if (bad || failed) cpu.eax = 0;
     else if (files) cpu.eax = 1;
+    /* 0x82acbc extracts into the temporary folder cleared by 0x82ac45. Selection allocation at
+     * 0x82b8f7 is later, so its layout can be chosen here without mixing object layouts. */
+    if (check_bench && cpu.eax) {
+        if (!expanded_bench) win_list_files(dir, "fixtures_*.tmp", find_expanded_fixture, &expanded_bench);
+        if (expanded_bench) rt_bench_enable_saved_game();
+    }
 }
 
 void o_00933860(void);
@@ -509,7 +547,7 @@ RT_WRAP(00933860, matching_size)
     o_00933860();
     if (rt_unwinding || !win_existing_file(archive, host, sizeof host)) return;
     Row *rows;
-    int compressed, singles, n = merged_rows(host, pattern, &rows, &compressed, &singles);
+    int compressed, singles, n = merged_rows(host, pattern, &rows, &compressed, &singles, NULL);
     uint64_t total = cpu.eax;
     for (int i = 0; i < n; i++) total += rows[i].size;
     free(rows);
