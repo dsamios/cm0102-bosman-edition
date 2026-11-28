@@ -19,6 +19,10 @@ record with the most lines) and the readers after the match.
   0x5afe2b). So the runs on holiday never reach it; here W.B.A. (side 1) bring on more than 9 and the reader must
   take a player of theirs from an extension row.
 Both: exit code 0, no message box. Dumps and stderr stay in <out folder>/<leg>, with a .png of each dump.
+Widescreen only, as bench_drag_run.py and the match check of smoke_run.py: the match plays in real time, so in
+classic the clicks come at other minutes and it is another match. In a classic run of 2026-11-28 the drags acted as
+here (9 in the first visit, the 10th in the second, row 20), but an injury of Arsenal's at 46 opened Arsenal Tactics
+(paused) and the steps cannot answer a screen that only some matches show.
 """
 import collections
 import concurrent.futures
