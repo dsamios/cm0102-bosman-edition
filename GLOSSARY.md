@@ -301,11 +301,15 @@ One of the groups of clubs that the league phase draw of a UEFA competition take
 _Avoid_: seeding band, coefficient pot
 
 **Bench**:
-The named substitutes of a match. The rules table column `bench` holds the count. The match engine holds at most 9.
+The named substitutes of a match. The rules table column `bench` holds the count. The original holds at most 9; the bench of 15 (the `bench_size` option) holds up to 15, 26 players a side.
 _Avoid_: reserves, subs list
 
 **Substitutes used**:
-The substitutes a team may bring on in a match. The rules table column `subs_used` holds the count.
+The substitutes a team may bring on in a match. The rules table column `subs_used` holds the count. The original allows at most 9; the `substitutions` option allows up to 15, never more than the bench.
+
+**Extension row**:
+A row of a match record past its 20 rows (rows 20 to 25), kept outside the record for a bench of more than 9 and saved in `bosman_match_rows.dat`.
+_Avoid_: extra row, overflow row
 _Avoid_: changes, swaps
 
 **Transfer window**:
