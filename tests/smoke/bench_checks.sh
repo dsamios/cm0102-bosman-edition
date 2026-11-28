@@ -1,5 +1,5 @@
 #!/bin/sh
-# The 14-step bench-of-15 gate. Usage: tests/smoke/bench_checks.sh BUILD GAME SAVE REFERENCE [--no-same-save]
+# The 15-step bench-of-15 gate (with up to 15 substitutions). Usage: tests/smoke/bench_checks.sh BUILD GAME SAVE REFERENCE [--no-same-save]
 # BUILD is the build folder (with cm0102_recomp and options_test), GAME the clean game folder, SAVE the
 # loaded-world test save and REFERENCE the reference program. Logs go to BUILD/bench-checks.
 set -u
@@ -31,6 +31,9 @@ if [ "$same" != --no-same-save ]; then
     step option-15 python3 "$here/tests/smoke/bench_option_run.py" "$program" "$game" "$out/option-15" --check-friendlies
     # Match records keep every named substitute (extension rows), across a save and a load.
     step record-play python3 "$here/tests/smoke/bench_record_run.py" "$program" "$game" "$out/record-play"
+    # Up to 15 substitutions: 14 days with bench_size = substitutions = 15 and forced substitutions, repeatable, the
+    # readers of extension rows (docs/specs/2026-11-27-subs-15-plan.md).
+    step subs15 python3 "$here/tests/smoke/subs15_run.py" "$program" "$game" "$out/subs15"
 fi
 [ $failed = 0 ] && echo PASS || echo FAIL
 exit $failed

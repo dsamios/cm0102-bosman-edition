@@ -2,6 +2,7 @@
 """Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 5).
 
 Usage: python3 tests/smoke/subs15_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
+       [--quit-ms n]
 
 Plays the new game of the same-save check twice (runs normal and again of smoke_run.py) with `bench_size = 15` and
 `substitutions = 15` in settings.txt, for --days game days (default 14: 14.7.01 to 28.7.01, pre-season friendlies).
@@ -31,7 +32,8 @@ are extension rows). It passes when:
   the row of another player, fails. No event of a type the record logs (goal, own goal, penalty, missed penalty,
   sent off, injured, shoot-out kick; fill_match_record 0x729ff0) may be in an extension row: with more than 9 who
   came on, those with one keep rows 11..19 (that needs more than 9 of a side with one to fail, none in friendlies).
-The work folder stays in <out folder>.
+--quit-ms moves the same-save steps' quit (400000 ms after the start) for a long run, for example a season:
+--days 330 --quit-ms 2400000. The work folder stays in <out folder>.
 """
 import os
 from pathlib import Path
@@ -120,11 +122,13 @@ def summary(text):
 
 def main():
     args = sys.argv[1:]
-    days, force = '14', '5'
+    days, force, quit_ms = '14', '5', None
     if '--days' in args:
         days = args.pop(args.index('--days') + 1); args.remove('--days')
     if '--force' in args:
         force = args.pop(args.index('--force') + 1); args.remove('--force')
+    if '--quit-ms' in args:
+        quit_ms = int(args.pop(args.index('--quit-ms') + 1)); args.remove('--quit-ms')
     program, game, out = (str(Path(p).resolve()) for p in args[:3])
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -135,6 +139,13 @@ def main():
     for i, (name, opts) in enumerate(smoke_run.SAME_SAVE_RUNS):
         if name in ('normal', 'again'):
             smoke_run.SAME_SAVE_RUNS[i] = (name, dict(opts, bench_size='15', substitutions='15'))
+    if quit_ms:
+        compare = smoke_run.compare_runs
+        def longer(program_, game_, mode_, runs_, steps_, days_, *a, **k):
+            steps_ = [f'{quit_ms} quit' if step == '400000 quit' else step for step in steps_]
+            k['timeout'] = max(k.get('timeout', 600), quit_ms // 1000 + 300)
+            return compare(program_, game_, mode_, runs_, steps_, days_, *a, **k)
+        smoke_run.compare_runs = longer
     keep, rmtree = [], shutil.rmtree
     shutil.rmtree = lambda path, *a, **k: keep.append(path)   # keep the work folder on a pass too
     try:

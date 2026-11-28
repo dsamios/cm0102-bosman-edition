@@ -95,10 +95,13 @@ modern_substitutions = on
 ```
 
 In Bosman Edition Options, open **Squads** and click **Change** beside **Substitutions** and
-**Players on bench**. Substitutions cycles through Competition and 0 to 9, and Players on bench cycles
-through Competition and 0 to 15. Competition uses the applicable fixture rules. The number of
-substitutions allowed is limited to the bench size. Manual settings apply to both teams in new competitive
-fixtures and friendlies. The 2026/27 preset uses the usual friendly limits when the table has no entry.
+**Players on bench**. Both cycle through Competition and 0 to 15. Competition uses the applicable fixture
+rules. The number of substitutions allowed is limited to the bench size, so more than 9 substitutions needs a
+bench of more than 9. Manual settings apply to both teams in new competitive fixtures and friendlies. The
+2026/27 preset uses the usual friendly limits when the table has no entry. Every substitute who comes on counts
+as a player who played: appearances, ratings, cards, appearance clauses, club records, the board, competition
+totals, the match details and the news. In a match you can bring on at most 9 substitutes each time you open
+the tactics screen.
 
 You can also edit `settings.txt` in the save folder while the game is closed:
 
@@ -110,7 +113,10 @@ bench_size = 15
 Restart after changing the settings and start a new game to apply them to every new fixture. Existing
 fixtures keep their stored limits when you reload a save. A bench of 15 allows 26 players per team on
 the squad and tactics screens, in the match engine and in match details. Older versions can open these
-saves with their original selection and match-detail limits.
+saves with their original selection and match-detail limits: they allow at most 9 substitutions in a fixture
+and show at most 20 players a side of a played match. A played match in which more than 9 substitutes of one
+side came on and each scored, missed a penalty, was sent off or was injured shows a wrong name in an older
+version's Match Overview.
 
 The host's choices apply in network games, which exchange at most 16 players per side. The options
 change the counts only, without adding substitution windows, extra-time allowances or concussion
