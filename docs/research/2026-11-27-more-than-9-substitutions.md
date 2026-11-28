@@ -173,3 +173,33 @@ One session, no split into 5a and 5b:
 About 4 functions plus the helper, about 10 sites. Test: a goal and a red card by substitute 12, shown in the
 Match Overview (live and from match details), Latest Scores, the commentary line, the match report and the
 club fixtures printout. News and top scorers come from rows, so test them in Phases 3 and 4.
+
+### Phase 5 (2026-11-28): read again, and what was found
+
+- The helper 0x6db2d0 has two row sites: eax at 0x6db323 (no clash check) and esi at 0x6db3a4 (the name at
+  0x6db3a7, the compare with the club's squad 0x541f90 at 0x6db41d..0x6db44b, the last name 0x6db4b1). The clash
+  check compares with the club's squad list, not with other rows.
+- The overview 0x71c270 reads rows itself at five places, not two: 0x71cd6e (name ids), 0x71d028 (scorer's staff and
+  +0x14 for 0x53e990), 0x71d1d3 (the later entries of the same scorer), 0x71d546 and 0x71d66e (shoot-out). Its
+  record is MATCH_DAY_ENTRY +0x5f (0x71c594).
+- Latest Scores 0x724520 reads rows itself at three places: 0x724db4..0x724ddb (display mode 2), 0x725228 (scorer's
+  staff and +0x14), 0x7252d0 (the later entries of the same scorer; record [esp+0x54]).
+- The commentary record: 0x6d7b00 reloads ebp = arg 1 each pass (0x6d7c42, 0x6d887c), 0x6d8d10 at 0x6d8d2f and
+  0x6d97b6, so ebp is the record at the four helper calls.
+- The match report of a stored match (match details, `draw_match_report_panel` 0x721000 -> 0x6d8d10 at 0x721436)
+  builds its text from the events stored with the match, which hold engine slots. So the slot map is needed for
+  stored records too: bench_record.c keeps it with each stored slot and in the save part (version 2).
+- The engine's event list holds every commentary event, not only the logged ones. In the 14-day subs15 run the
+  players in extension rows had 776 events of code 0x1f5b and 777 of them came on, so 0x1f5b is almost surely the
+  substitution line (not read in the code). `has_event` (bench_engine.c) counts any event of the list, so in Phase 2's order every substitute who came on
+  counts as "with an event", and scorers in extension rows are common (39 goals in 14 days of the subs15 run).
+- Changed after this (the user's choice of 2026-11-28): the codes `fill_match_record` logs, read at 0x72a292..0x72a437,
+  are the word at event +0 in 0x1ff5..0x1ff8 (0x72a2a1), 0x2013..0x201b (0x72a3a4), 0x2000 and 0x2008 (0x72a3b0),
+  0x2114 (0x72a431), and through the byte table 0x72a9f4 and the jump table 0x72a9dc 0x1f56 and 0x1f57 (case
+  0x72a346), 0x1fcc (0x72a439), 0x1fcd (0x72a31d), 0x1fce (0x72a2cb), 0x1fcf (0x72a2f4); the other 116 codes of
+  0x1f56..0x1fcf go to 0x72a473 (not logged). `record_order` now keeps every substitute who came on in rows
+  11..19 when 9 or fewer came on (the bench of 15's order: came on, named with any event, the rest, each in bench
+  order); with more than 9 the last on the bench give up their rows, those without a logged event first, and
+  rows 11..19 stay in bench order. Moving a player to another row during a match is safe: the row loop of the
+  fill (0x72a7d6..0x72a9b3) writes every field of each row from the engine player and reads none back, and the
+  log is rewritten from the event list at the same fill.

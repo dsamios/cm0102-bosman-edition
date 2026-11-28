@@ -274,12 +274,32 @@ static int check_record_rows(void)
     return 0;
 }
 
-/* More than 9 came on (docs/specs/2026-11-27-subs-15-plan.md, Phase 2): those with an event first, then the others
- * who came on; past row 19 the extension rows hold the rest who came on, then the unused ones, and an event of one of
- * them gets row 20 + its index there. The came-on list has 11 entries a side; later ones go to the old bank region. */
+static void put_event(uint32_t events, uint32_t k, uint16_t code, uint32_t side, uint32_t slot)
+{
+    wr16(g_mem, events + 0x720 + k * 14, code);
+    wr8(g_mem, events + 0x720 + k * 14 + 5, (uint8_t)slot), wr8(g_mem, events + 0x720 + k * 14 + 6, (uint8_t)side);
+    if (k + 1 > rd16(g_mem, events + 6)) wr16(g_mem, events + 6, (uint16_t)(k + 1));
+}
+
+static int expect_extension(uint32_t engine, const uint8_t (*want)[2], size_t n, const char *name)
+{
+    for (size_t k = 0; k < n; k++)
+        if (rt_bench_record_event_row(engine, 0, want[k][0]) != want[k][1]) {
+            fprintf(stderr, "FAIL: bench engine 15: %s: event row of slot %u is %u, expected %u\n", name, want[k][0],
+                    rt_bench_record_event_row(engine, 0, want[k][0]), want[k][1]);
+            return 1;
+        }
+    return 0;
+}
+
+/* More than 9 came on (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 and 5): the last on the bench give up rows
+ * 11..19, those without a logged event first; a substitution (0x1f5b) is in the commentary list but not in the log.
+ * Rows 11..19 keep bench order. Past row 19 the extension rows hold the rest who came on, then the unused ones, and
+ * an event of one of them gets row 20 + its index there. The came-on list has 11 entries a side; later ones go to
+ * the old bank region. */
 static int check_many_came_on(void)
 {
-    uint32_t engine = new_engine(), events = win_static_alloc(0x720 + 14 * 4);
+    uint32_t engine = new_engine(), events = win_static_alloc(0x720 + 14 * 32);
     for (uint32_t side = 0; side < 2; side++)
         for (uint32_t s = 0; s < 28; s++) {
             uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
@@ -292,25 +312,40 @@ static int check_many_came_on(void)
         wr8(g_mem, p + 0x19, s <= 16 ? 0xfc : s <= 22 ? (uint8_t)(s - 16) : 0xff);
         wr8(g_mem, p + 0x1f, s <= 22 ? (uint8_t)(40 + s) : 0xff);
     }
-    wr32(g_mem, engine + 0x8f7a, events);                  /* events: slot 21 (came on) and slot 24 (unused) */
-    wr16(g_mem, events + 6, 2);
-    wr8(g_mem, events + 0x720 + 5, 21), wr8(g_mem, events + 0x720 + 6, 0);
-    wr8(g_mem, events + 0x720 + 14 + 5, 24), wr8(g_mem, events + 0x720 + 14 + 6, 0);
-    static const uint8_t order[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 11, 12, 13, 14, 15, 16, 17, 18};
-    int failed = expect_order(engine, 0, order, "12 came on", 0);
-    static const uint8_t extension[][2] = {{19, 20}, {20, 21}, {22, 22}, {23, 23}, {24, 24}, {25, 25}};
-    for (size_t k = 0; k < sizeof extension / sizeof *extension && !failed; k++)
-        if (rt_bench_record_event_row(engine, 0, extension[k][0]) != extension[k][1]) {
-            fprintf(stderr, "FAIL: bench engine 15: event row of slot %u is %u, expected %u\n", extension[k][0],
-                    rt_bench_record_event_row(engine, 0, extension[k][0]), extension[k][1]);
-            failed = 1;
-        }
-    if (!failed && (rt_bench_record_event_row(engine, 0, 21) != 11 || rt_bench_record_event_row(engine, 0, 3) != 3 ||
-                    rt_bench_record_event_row(engine, 0, 27) != 0xff || rt_bench_record_event_row(engine, 1, 5) != 5))
+    wr32(g_mem, engine + 0x8f7a, events);
+    wr16(g_mem, events + 6, 0);
+    uint32_t k = 0;
+    for (uint32_t s = 11; s <= 22; s++) put_event(events, k++, 0x1f5b, 0, s);   /* each came on: a substitution */
+    put_event(events, k++, 0x1fcc, 0, 21);                 /* a goal of slot 21, a red card of slot 22 */
+    put_event(events, k++, 0x1ff6, 0, 22);
+    put_event(events, k++, 0x1f5b, 0, 24);                 /* commentary of slot 24 (unused), not logged */
+    put_event(events, k++, 0x1fcc, 1, 20);                 /* side 1: not ours */
+    static const uint8_t order[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 21, 22};
+    static const uint8_t extension[][2] = {{18, 20}, {19, 21}, {20, 22}, {23, 23}, {24, 24}, {25, 25}};
+    int failed = expect_order(engine, 0, order, "12 came on", 0)
+              || expect_extension(engine, extension, sizeof extension / sizeof *extension, "12 came on");
+    if (!failed && (rt_bench_record_event_row(engine, 0, 21) != 18 || rt_bench_record_event_row(engine, 0, 22) != 19 ||
+                    rt_bench_record_event_row(engine, 0, 3) != 3 || rt_bench_record_event_row(engine, 0, 27) != 0xff ||
+                    rt_bench_record_event_row(engine, 1, 5) != 5))
         failed = fail("event rows of rows 0..19 must be those of rt_bench_record_row");
+    /* Every one who came on scored: the last three on the bench go to the extension rows. */
+    for (uint32_t s = 11; s <= 22; s++) put_event(events, k++, s & 1 ? 0x2013 : 0x1f56, 0, s);
+    static const uint8_t all_order[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+    static const uint8_t all_extension[][2] = {{20, 20}, {21, 21}, {22, 22}, {23, 23}, {24, 24}, {25, 25}};
+    if (!failed) failed = expect_order(engine, 0, all_order, "12 came on, all with events", 0)
+                       || expect_extension(engine, all_extension, 6, "12 came on, all with events");
+    /* 8 came on (11, 13, 17..22): the bench of 15's order (came on, named with any event, the rest). */
+    for (uint32_t s = 11; s <= 16; s++)
+        if (s != 11 && s != 13) {
+            uint32_t p = rt_bench_match_player(engine, 0, (int32_t)s);
+            wr8(g_mem, p + 0x19, 0xff), wr8(g_mem, p + 0x1f, 0xff);
+        }
+    put_event(events, k++, 0x1fcc, 0, 25);                 /* never came on (no logged event in a real match) */
+    static const uint8_t eight_order[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 17, 18, 19, 20, 21, 22, 12};
+    if (!failed) failed = expect_order(engine, 0, eight_order, "8 came on", 0);
     uint8_t on[28];
     uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[28]);
-    if (!failed && rt_bench_came_on_rows(engine, 0, on) != 12) failed = fail("12 came on in side 0");
+    if (!failed && rt_bench_came_on_rows(engine, 0, on) != 8) failed = fail("8 came on in side 0");
     /* The came-on list: entries 0..10 of a side at +0x453a + (side*11 + k)*4, from the 12th in the old bank region. */
     if (!failed && (rt_bench_came_on_at(engine, 11, 11 + 10) != engine + 0x453a + 21 * 4 ||
                     rt_bench_came_on_at(engine, 0, 11) != engine + 0x4796 + 11 * 4 ||
@@ -322,8 +357,8 @@ static int check_many_came_on(void)
     rt_bench_engine_probe = 1;
     rt_free(engine);
     if (failed) return 1;
-    printf("ok: 12 came on: rows 11..19 for those with events first, extension rows 20.. with event rows 20 + index; "
-           "came-on list past 11 a side\n");
+    printf("ok: 12 came on: rows 11..19 for those with logged events first, in bench order, extension rows 20.. with "
+           "event rows 20 + index; 8 came on: the bench of 15's order; came-on list past 11 a side\n");
     return 0;
 }
 

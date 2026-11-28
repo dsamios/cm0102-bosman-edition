@@ -135,14 +135,26 @@ static int came_on(uint32_t engine, uint32_t side, uint32_t player)
     return 0;
 }
 
-static int has_event(uint32_t engine, uint32_t side, uint32_t slot)
+/* The engine event codes fill_match_record 0x729ff0 writes to the record's log: the word at event +0 (0x72a292), the
+ * ranges 0x1ff5..0x1ff8 (0x72a2a1) and 0x2013..0x201b (0x72a3a4), 0x2000 and 0x2008 (0x72a3b0), 0x2114 (0x72a431),
+ * and from the jump tables 0x72a9f4 / 0x72a9dc 0x1f56, 0x1f57, 0x1fcc..0x1fcf; every other code goes to 0x72a473. */
+static int logged_code(int code)
+{
+    return code == 0x1f56 || code == 0x1f57 || (code >= 0x1fcc && code <= 0x1fcf) || (code >= 0x1ff5 && code <= 0x1ff8)
+        || code == 0x2000 || code == 0x2008 || (code >= 0x2013 && code <= 0x201b) || code == 0x2114;
+}
+
+/* An event of the slot in the engine's commentary list (14-byte entries at +0x720; slot +5, side +6 != 0); with
+ * logged_only only one the record's log keeps. Substitutions are in the list (code 0x1f5b) but not in the log. */
+static int has_event(uint32_t engine, uint32_t side, uint32_t slot, int logged_only)
 {
     uint32_t list = rd32(g_mem, engine + EVENTS);
     if (!list) return 0;
     int count = (int16_t)rd16(g_mem, list + 6);
     for (int k = 0; k < count; k++) {
         uint32_t e = list + 0x720 + (uint32_t)k * 14;
-        if ((rd8(g_mem, e + 6) != 0) == (side != 0) && rd8(g_mem, e + 5) == slot) return 1;
+        if ((rd8(g_mem, e + 6) != 0) == (side != 0) && rd8(g_mem, e + 5) == slot
+            && (!logged_only || logged_code((int16_t)rd16(g_mem, e)))) return 1;
     }
     return 0;
 }
@@ -155,18 +167,25 @@ static int record_order(uint32_t engine, uint32_t side, uint8_t order[BENCH_LEGA
     for (uint32_t s = BENCH_LEGACY_PLAYERS; s < rows; s++)
         extra |= rd32(g_mem, rt_bench_match_player(engine, (int32_t)side, (int32_t)s) + 0x69);
     if (!extra) return 0;
-    uint8_t used[BENCH_ENGINE_ROWS] = {0};
-    uint32_t n = 0;
+    uint8_t used[BENCH_ENGINE_ROWS] = {0}, keep[BENCH_ENGINE_ROWS] = {0};
+    uint32_t n = 0, came = 0;
     for (uint32_t s = 0; s < 11; s++) order[n++] = (uint8_t)s, used[s] = 1;
-    /* Passes: came on with a logged event, came on, named with an event, the rest. With more than 9 who came on, those
-     * with events keep a row of 20 rows, so older builds and unpatched readers of the log name them (Phase 1 of
-     * docs/specs/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). */
-    for (int pass = 0; pass < 4; pass++)
+    for (uint32_t s = 11; s < rows; s++) {
+        uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
+        if (rd32(g_mem, p + 0x69) && came_on(engine, side, p)) keep[s] = 1, came++;
+    }
+    /* More than 9 came on: the last on the bench give up their rows, those without a logged event first, so those
+     * with one keep a row of 20 rows and older builds and unpatched readers of the log name them (Phase 1 of
+     * docs/specs/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). 9 or fewer: all keep their rows. */
+    for (int pass = 0; pass < 2; pass++)
+        for (uint32_t s = rows; s-- > 11 && came > BENCH_LEGACY_PLAYERS - 11;)
+            if (keep[s] && (pass || !has_event(engine, side, s, 1))) keep[s] = 0, came--;
+    /* Passes, each in bench order: came on and kept, named with an event, the rest (the bench of 15's order). */
+    for (int pass = 0; pass < 3; pass++)
         for (uint32_t s = 11; s < rows && n < BENCH_LEGACY_PLAYERS; s++) {
             uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
             if (used[s] || !rd32(g_mem, p + 0x69)) continue;
-            int take = pass == 0 ? came_on(engine, side, p) && has_event(engine, side, s)
-                     : pass == 1 ? came_on(engine, side, p) : pass == 2 ? has_event(engine, side, s) : 1;
+            int take = pass == 0 ? keep[s] : pass == 1 ? has_event(engine, side, s, 0) : 1;
             if (take) order[n++] = (uint8_t)s, used[s] = 1;
         }
     while (n < BENCH_LEGACY_PLAYERS) order[n++] = EMPTY_SLOT;

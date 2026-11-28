@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 4).
+"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 5).
 
 Usage: python3 tests/smoke/subs15_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
 
@@ -15,14 +15,22 @@ are extension rows). It passes when:
 - no message box of the game shows (stderr), and the days are played to the end (the same-save steps save the game);
 - both games save the same game (repeatable);
 - the readers after a match take players who came on from extension rows (Phase 3, RECOMP_SUBS15_LOG lines of
-  bench_record.c): PlayerStats::record_match counts an appearance as substitute, the rating and the cards (+0x2c,
-  +0x2d) of some, and the appearance clauses count them as played. Lines of the discipline reader (the ruling
-  body's booking slot) are counted and printed; a friendly passes only some offences to it, so they are not required
-  (in 14 days none of them has a card; --days 40 reaches league matches where booked ones do);
+  bench_record.c): PlayerStats::record_match counts an appearance as substitute and the rating of some, and the
+  appearance clauses count them as played. The cards (+0x2c yellow, +0x2d red) that record_match counts and the
+  lines of the discipline reader (the ruling body's booking slot) are counted and printed, not required: a sent-off
+  substitute keeps a row of 20 (Phase 5), and a friendly passes only some offences to the ruling body (in 14 days
+  none in rows 20.. has a card; --days 40 reaches league matches where booked ones do);
 - more readers after a match take players who came on from extension rows (Phase 4): the club records, the board
   and the competition totals (all reached by friendlies); no reader takes an unused substitute (came on 255) from
   one. The month ratings, the team of the week, the fog of war (game option), the national teams, fines and scouts
-  are counted and printed, not required (friendlies do not reach them).
+  are counted and printed, not required (friendlies do not reach them);
+- the events of players in extension rows are logged at the fill (Phase 5: code, side, slot, row, staff), and some
+  exist. The event readers (the name helper, Match Overview, Latest Scores) and the commentary's slot map log the
+  names they take from rows 20.. and the slots they map to another row; the days play without these screens, so
+  they are counted, not required, but a name whose side, row and staff no logged event has, or a slot mapped to
+  the row of another player, fails. No event of a type the record logs (goal, own goal, penalty, missed penalty,
+  sent off, injured, shoot-out kick; fill_match_record 0x729ff0) may be in an extension row: with more than 9 who
+  came on, those with one keep rows 11..19 (that needs more than 9 of a side with one to fail, none in friendlies).
 The work folder stays in <out folder>.
 """
 import os
@@ -67,6 +75,35 @@ def more_readers(text):
         counts[name] = counts.get(name, 0) + 1
     unused = sum(int(on) == 0xff or int(row) < 20 for _n, row, _s, on, _r in lines)
     return counts, unused
+
+
+EVENT = re.compile(r'recomp: subs15: event code ([0-9a-f]{4}) side (\d) slot (\d+) row (\d+) staff (-?\d+)')
+EVENT_NAME = re.compile(r'recomp: subs15: event name ([a-z -]+) side (\d) row (\d+) staff (-?\d+)')
+COMMENTARY = re.compile(r'recomp: subs15: commentary ([a-z ]+) side (\d) slot (\d+) row (\d+) staff (-?\d+), '
+                        r'slot staff (-?\d+)')
+
+
+def logged_code(code):
+    """The engine event codes fill_match_record 0x729ff0 logs (bench_engine.c logged_code)."""
+    return (code in (0x1f56, 0x1f57, 0x2000, 0x2008, 0x2114) or 0x1fcc <= code <= 0x1fcf or 0x1ff5 <= code <= 0x1ff8
+            or 0x2013 <= code <= 0x201b)
+
+
+def event_readers(text):
+    """Phase 5: (events of players in extension rows, {site: names read from a row 20..}, names whose row and staff no
+    event logged, {site: commentary slots mapped to another row}, mapped to a row of another player, logged events in
+    extension rows)."""
+    events = {(int(side), int(row), int(staff)) for _c, side, _slot, row, staff in EVENT.findall(text)}
+    names, wrong = {}, 0
+    for site, side, row, staff in EVENT_NAME.findall(text):
+        names[site] = names.get(site, 0) + 1
+        wrong += (int(side), int(row), int(staff)) not in events
+    mapped, other = {}, 0
+    for site, _side, _slot, _row, staff, slot_staff in COMMENTARY.findall(text):
+        mapped[site] = mapped.get(site, 0) + 1
+        other += slot_staff != '-1' and staff != slot_staff      # -1: a map from a loaded save (no staff)
+    logged = len({e for e in EVENT.findall(text) if logged_code(int(e[0], 16))})
+    return len(events), names, wrong, mapped, other, logged
 
 
 def summary(text):
@@ -119,11 +156,17 @@ def main():
         print(f'{log.parent.name}: extension rows read after a match: stats {counted} (with a rating {rated}, '
               f'with a card {carded}), appearance clauses {clauses}, discipline {discipline} (with a card {booked})')
         ok = ok and on and twelve > 0 and extension > 0 and allowed > 9 and not boxes
-        ok = ok and counted > 0 and rated > 0 and carded > 0 and clauses > 0
+        ok = ok and counted > 0 and rated > 0 and clauses > 0
         counts, unused = more_readers(text)
         print(f'{log.parent.name}: more readers: ' + ', '.join(f'{k} {v}' for k, v in sorted(counts.items()))
               + f'; unused substitutes taken {unused}')
         ok = ok and all(counts.get(name, 0) > 0 for name in REQUIRED) and not unused
+        events, names, wrong, mapped, other, logged = event_readers(text)
+        print(f'{log.parent.name}: events of players in extension rows {events}; names from rows 20..: '
+              + (', '.join(f'{k} {v}' for k, v in sorted(names.items())) or 'none') + f' ({wrong} not an event); '
+              'commentary slots mapped: ' + (', '.join(f'{k} {v}' for k, v in sorted(mapped.items())) or 'none')
+              + f' ({other} to another player); logged events in extension rows {logged}')
+        ok = ok and events > 0 and not wrong and not other and not logged
     print('PASS' if ok else 'FAIL')
     return 0 if ok else 1
 

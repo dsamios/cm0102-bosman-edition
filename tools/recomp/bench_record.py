@@ -58,6 +58,12 @@ nation_awards_build_team_of_the_week 0x769c70 (0x769f55), the report pass of PLA
 which walks only the extension rows of players who came on. Read and left at 20 rows:
 YEAR_RATINGS::record_match_ratings 0x9315d0 takes rows 0..10 only (0x931625), get_player_match_rating_verdict
 0x6ab670 finds the player in rows 0..10 only (0x6ab719, 0x6ab720).
+
+Phase 5 (end of file) makes the readers of the event log (+0x57) read a row of 20 or more as the extension row
+(match_events_format_player_name 0x6db2d0, draw_match_overview_panel 0x71c270, refresh_latest_scores_rows 0x724520;
+the club fixtures printout 0x7d69f0 names through 0x6db2d0), and maps the engine slot that the commentary passes
+(Match_Events::show_event_text 0x6d7b00, Match_Events::build_report_text 0x6d8d10) to the record row through the
+slot map that bench_record.c keeps with each filled or stored record.
 """
 
 PATCHES = {}
@@ -410,3 +416,84 @@ INSNS.update({
                _log("12u", _CH_ROW, "eax", "edi") + "ecx = R32(0xae23bcu);"),
 })
 PATCHES[0x7BD671] = (0x14, _rows(_CH, _CH_SIDE))                          # cmp dl, 0x14
+
+# ---- Phase 5 (docs/specs/2026-11-27-subs-15-plan.md): the readers of the event log (+0x57: 50 entries of side,
+# row, type, minute; docs/research/2026-11-27-more-than-9-substitutions.md, "Event readers"). fill_match_record
+# gives a player in an extension row the row 20 + its index (rt_bench_record_event_row, bench_engine.py), and the
+# readers read the row byte signed, so a row of 20 or more goes to rt_bench_record_event_base (the extension row,
+# or the empty row); rows 0..19 and 0xff read as before. The commentary passes an engine slot, not a row: it goes
+# through rt_bench_record_slot_row (the slot map of the record's last fill; the slot itself without one).
+
+def _ev(record, side, row, site, legacy):
+    """The base [base + 0x190 + field] of the row `row` (a byte, read signed) of `side`."""
+    return (f"((int8_t)({row}) >= 20 ? "
+            + _call("rt_bench_record_event_base", [record, f"(uint32_t)({side})", f"(uint32_t)({row})", site])
+            + f" : ({legacy}))")
+
+
+# match_events_format_player_name 0x6db2d0 (cdecl record [esp+0x26c], row byte [esp+0x270], side byte [esp+0x274]
+# after 0x258 bytes of locals and 4 pushes): without the clash check (arg byte 5, or 0x90cfc0(5)) the name of the
+# row's ids +8, +0xc, +0x10 and staff +0 (0x6db2f4..0x6db354, eax = record + side*0x625 + row*0x49 at 0x6db323);
+# with it esi = the row (0x6db3a4) for the name (0x6db3a7..0x6db3c8) and for the compare with the club's squad
+# (0x541f90, 0x6db41d..0x6db44b) and the last name (0x6db4b1..0x6db4d4). Its callers: the overview 0x71c270, Latest
+# Scores 0x724520, the club fixtures printout (0x7d7654, 0x7d7837), the commentary 0x6d7b00 and 0x6d8d10.
+_NH_ROW, _NH_SIDE = "R8(esp + 0x270u)", "R8(esp + 0x274u)"
+INSNS.update({
+    0x6DB323: ("lea eax, [ecx + edx]", f"eax = {_ev('R32(esp + 0x26cu)', _NH_SIDE, _NH_ROW, '0u', 'ecx + edx')};"),
+    0x6DB3A4: ("lea esi, [ecx + edx]", f"esi = {_ev('edi', _NH_SIDE, _NH_ROW, '0u', 'ecx + edx')};"),
+    0x6DB3A7: ("mov edx, dword ptr [ecx + edx + 0x190]", "edx = R32(esi + 0x190u);"),
+})
+
+# draw_match_overview_panel 0x71c270 (record ebx = MATCH_DAY_ENTRY +0x5f, 0x71c594; the event entry [esp+0x3c],
+# 0x71cd32). The event loop 0x71cd21..0x71d3c6: the row's name ids (0x71cd4d..0x71cd8c: side al, row dl; ecx = the
+# base, 0x71cd6e); a scorer's staff and +0x14 for 0x53e990 (0x71d009..0x71d02b: entry edi); the later entries of
+# the same scorer (0x71d199..0x71d1d3: entry ebp - 2). The shoot-out list from 0x71d50d (entry esi): the kicker's
+# name ids (0x71d525..0x71d55a) and staff (0x71d64f..0x71d670). Its 7 helper calls are covered above.
+INSNS.update({
+    0x71CD6E: ("lea ecx, [esi + edi]", f"ecx = {_ev('ebx', 'eax & 0xffu', 'edx & 0xffu', '1u', 'esi + edi')};"),
+    0x71CD71: ("mov esi, dword ptr [esi + edi + 0x198]", "esi = R32(ecx + 0x198u);"),
+    0x71D028: ("lea ecx, [eax + esi]", f"ecx = {_ev('ebx', 'R8(edi)', 'R8(edi + 1u)', '1u', 'eax + esi')};"),
+    0x71D02B: ("mov eax, dword ptr [eax + esi + 0x190]", "eax = R32(ecx + 0x190u);"),
+    0x71D1D3: ("mov ecx, dword ptr [eax + esi + 0x190]",
+               f"ecx = R32({_ev('ebx', 'R8(ebp - 2u)', 'R8(ebp - 1u)', '2u', 'eax + esi')} + 0x190u);"),
+    0x71D546: ("lea eax, [ecx + edi]", f"eax = {_ev('ebx', 'edx & 0xffu', 'R8(esi + 1u)', '3u', 'ecx + edi')};"),
+    0x71D549: ("mov ecx, dword ptr [ecx + edi + 0x198]", "ecx = R32(eax + 0x198u);"),
+    0x71D66E: ("add ecx, edx", f"ecx = {_ev('ebx', 'R8(esi)', 'R8(esi + 1u)', '3u', 'ecx + edx')};"),
+})
+
+# refresh_latest_scores_rows 0x724520 (the live record edi = [entry + 0x5f], 0x724cfd; event index ebp, entry
+# edi + ebp*4 + 0x57). Display mode 2 ([esp+0x15], 0x724d8e) reads the row's name ids itself (side [esp+0x38], row
+# [esp+0x40], 0x724d8a/0x724d90; [ecx + ebp + field] from 0x724db4 to 0x724ddb, ebp reloaded at 0x724dcc); the
+# scorer's staff and +0x14 (0x725208..0x725232: side bl, row [esp+0x40]); the later entries of the same scorer
+# (0x7252aa..0x7252d3: record [esp+0x54], side [esp+0x17], row [ebp - 1]). Its 5 helper calls are covered above.
+INSNS.update({
+    0x724DB4: ("mov edx, dword ptr [ecx + ebp + 0x198]",
+               f"ebp = {_ev('edi', 'R8(esp + 0x38u)', 'R8(esp + 0x40u)', '4u', 'ecx + ebp')} - ecx; "
+               "edx = R32(ecx + ebp + 0x198u);"),
+    0x725228: ("lea eax, [ecx + edx]", f"eax = {_ev('edi', 'ebx & 0xffu', 'R8(esp + 0x40u)', '4u', 'ecx + edx')};"),
+    0x72522B: ("mov edx, dword ptr [ecx + edx + 0x190]", "edx = R32(eax + 0x190u);"),
+    0x7252D0: ("lea eax, [eax + edx*4]",
+               f"eax = {_ev('R32(esp + 0x54u)', 'R8(esp + 0x17u)', 'R8(ebp - 1u)', '5u', 'eax + edx * 4u + edi')}"
+               " - edi;"),
+})
+
+# The commentary: Match_Events::show_event_text 0x6d7b00 (the line of the match screen; record ebp = arg 1, loaded
+# at 0x6d7c42 and again each pass at 0x6d887c) and Match_Events::build_report_text 0x6d8d10 (the match report;
+# ebp = arg 1 at 0x6d8d2f and 0x6d97b6) pass the event's engine slot +5 (side +6) or +7 (side +8) to 0x6db2d0 as
+# the row (pushes at 0x6d7dad, 0x6d7f28, 0x6d8e4b, 0x6d8f5b).
+def _slot_row(side, slot, site):
+    return _call("rt_bench_record_slot_row", ["ebp", f"(uint32_t)({side})", f"(uint32_t)({slot})", site])
+
+
+INSNS.update({
+    0x6D7DA3: ("mov cl, byte ptr [ebx + 5]",
+               f"ecx = (ecx & 0xffffff00u) | {_slot_row('eax & 0xffu', 'R8(ebx + 5u)', '0u')};"),
+    0x6D7F1E: ("mov cl, byte ptr [ebx + 7]",
+               f"ecx = (ecx & 0xffffff00u) | {_slot_row('eax & 0xffu', 'R8(ebx + 7u)', '1u')};"),
+    0x6D8E34: ("mov cl, byte ptr [ecx + 6]",
+               f"eax = (eax & 0xffffff00u) | {_slot_row('R8(ecx + 6u)', 'eax & 0xffu', '2u')}; "
+               "ecx = (ecx & 0xffffff00u) | R8(ecx + 6u);"),
+    0x6D8F44: ("mov cl, byte ptr [ecx + 8]",
+               f"eax = (eax & 0xffffff00u) | {_slot_row('R8(ecx + 8u)', 'eax & 0xffu', '3u')}; "
+               "ecx = (ecx & 0xffffff00u) | R8(ecx + 8u);"),
+})

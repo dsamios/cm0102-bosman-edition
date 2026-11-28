@@ -12,6 +12,9 @@
  *   hold other staff does not;
  * - the save part: encode, a reset, decode, and the read gives the same rows; a damaged part is refused and
  *   leaves the slots as they were;
+ * - the commentary (Phase 5 of docs/specs/2026-11-27-subs-15-plan.md): the slot of each named player gives the row
+ *   that holds him after the fill, after a read of the slot and after a reload of the part (version 2); a version 1
+ *   part gives the rows and no map (the slot itself); event rows 20.. give the extension rows;
  * - a bench of 9 and the layouts off: no extension rows, 20 rows. */
 #include "win.h"
 #include <stdio.h>
@@ -214,6 +217,27 @@ static int check_scout(uint32_t record)
     return 0;
 }
 
+uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, uint32_t site);
+uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, uint32_t site);
+
+/* Phase 5 of docs/specs/2026-11-27-subs-15-plan.md: the commentary's slot of each named player gives the row that
+ * holds him (a filled record), and an event row of 20 or more gives his extension row. */
+static int check_events(uint32_t record)
+{
+    for (uint32_t side = 0; side < 2; side++) {
+        for (uint32_t s = 0; s < NAMED; s++) {
+            uint32_t row = rt_bench_record_slot_row(record, side, s, 0);
+            if (rd32(g_mem, rt_bench_record_row_at(record, side, row)) != staff_id(side, s))
+                return fail("a commentary slot gives the row of another player");
+        }
+        for (uint32_t row = 20; row < NAMED; row++)
+            if (rt_bench_record_event_base(record, side, row, 0) + 0x190u != rt_bench_record_row_at(record, side, row))
+                return fail("an event row of 20 or more does not give its extension row");
+    }
+    if (rt_bench_record_slot_row(record, 0, 24, 0) >= 20) return fail("the slot with an event is not below row 20");
+    return 0;
+}
+
 static int run(void)
 {
     rt_bench_record_reset();
@@ -222,6 +246,8 @@ static int run(void)
     if (check_rows(engine, record, "fill")) return 1;
     printf("ok: 26 named a side: rows 0..19 and 6 extension rows hold each once, the walk and the lookup see 26, "
            "the event's slot has a row\n");
+    if (check_events(record)) return 1;
+    printf("ok: the commentary's slots give the rows of their players, event rows 20.. the extension rows\n");
 
     /* write to slot 7, a copy read from it */
     rt_bench_record_test_write(7, record);
@@ -229,6 +255,7 @@ static int run(void)
     memcpy(g_mem + copy, g_mem + record, RECORD);
     rt_bench_record_test_read(7, copy);
     if (check_rows(engine, copy, "read")) return 1;
+    if (check_events(copy)) return 1;                    /* the slot keeps the map of the fill */
     rt_bench_record_test_read(8, copy);
     if (rt_bench_record_rows(copy, 0) != 20) return fail("a read of a slot without rows keeps the rows");
     rt_bench_record_test_read(7, copy);
@@ -247,7 +274,7 @@ static int run(void)
     uint32_t size = rt_bench_record_part_size();
     uint8_t *part = malloc(size);
     rt_bench_record_part_encode(part);
-    if (size != 12 + 12 + 12 * ROW || rt_bench_record_stored_count() != 1) return fail("the part size");
+    if (size != 12 + 12 + 12 * ROW + 56 || rt_bench_record_stored_count() != 1) return fail("the part size");
     if (rt_bench_record_part_decode(part, size - 1, 100) != -1) return fail("a short part is taken");
     part[4] ^= 0x40;
     if (rt_bench_record_part_decode(part, size, 100) != -1) return fail("a damaged length is taken");
@@ -259,13 +286,30 @@ static int run(void)
     if (rt_bench_record_part_decode(part, size, 100) != 1) return fail("the part is not taken");
     rt_bench_record_test_read(7, copy);
     if (check_rows(engine, copy, "reload")) return 1;
+    if (check_events(copy)) return 1;                    /* version 2: the map comes back with the rows */
+    {   /* a version 1 part (no maps, as the bench-of-15 builds write it) gives the rows and no map */
+        uint8_t *v1 = malloc(size - 56);
+        memcpy(v1, part, size - 56);
+        v1[0] = 1, v1[4] = (uint8_t)(size - 56), v1[5] = (uint8_t)((size - 56) >> 8);
+        if (rt_bench_record_part_decode(v1, size - 56, 100) != 1) return fail("a version 1 part is not taken");
+        rt_bench_record_test_read(7, copy);
+        if (check_rows(engine, copy, "version 1")) return 1;
+        for (uint32_t s = 0; s < NAMED; s++)
+            if (rt_bench_record_slot_row(copy, 0, s, 0) != s) return fail("a version 1 part maps a slot");
+        v1[0] = 2;                                       /* version 2 that ends after the entries */
+        if (rt_bench_record_part_decode(v1, size - 56, 100) != -1) return fail("a version 2 part without its maps");
+        free(v1);
+        if (rt_bench_record_part_decode(part, size, 100) != 1) return fail("the part again");
+        rt_bench_record_test_read(7, copy);
+    }
     uint8_t *again = malloc(size);
     rt_bench_record_part_encode(again);
     int same = !memcmp(part, again, size);
     free(again);
     free(part);
     if (!same) return fail("the part written after the reload differs");
-    printf("ok: the save part: %u bytes, a reload gives the same rows and the same part; damaged parts are refused\n",
+    printf("ok: the save part: %u bytes, a reload gives the same rows, slot maps and part; a version 1 part the rows; "
+           "damaged parts are refused\n",
            size);
 
     /* bench of 9, layouts off */
@@ -275,6 +319,7 @@ static int run(void)
     if (rt_bench_record_rows(record, 0) != 20 || rt_bench_record_rows(record, 1) != 20 ||
         rt_bench_ratings_passes(record) != 2)
         return fail("a bench of 9 has extension rows");
+    if (rt_bench_record_slot_row(record, 0, 15, 0) != 15) return fail("a bench of 9 maps a commentary slot");
     if (rt_bench_record_step(record, row_addr(record, 0, 19)) != row_addr(record, 0, 20))
         return fail("the step past row 19 with a bench of 9");
     rt_bench_bench_cap = cap;

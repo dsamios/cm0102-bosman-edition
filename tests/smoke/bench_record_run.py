@@ -38,24 +38,29 @@ import smoke_run  # noqa: E402
 
 PART = 'bosman_match_rows.dat'
 ROW = 0x49
+MAP = 2 * 28
 
 
 def part_entries(sav):
-    """{slot: (check, n0, n1, rows)} of the part in the save, or None when it has none."""
+    """{slot: (check, n0, n1, rows, slot map)} of the part in the save (version 2), or None when it has none."""
     s = savfile.Sav(str(sav))
     member = next((m for m in s.members if m.name == PART), None)
     if member is None:
         return None
     data = s.read_member(member.name)
     version, length, count = struct.unpack_from('<III', data, 0)
-    assert version == 1 and length == len(data), (version, length, len(data))
-    at, entries = 12, {}
+    assert version == 2 and length == len(data), (version, length, len(data))
+    at, entries, order = 12, {}, []
     for _ in range(count):
         slot, check, n0, n1 = struct.unpack_from('<IIBB', data, at)
         assert n0 <= 6 and n1 <= 6 and n0 + n1 > 0, (slot, n0, n1)
         rows = data[at + 12:at + 12 + (n0 + n1) * ROW]
         entries[slot] = (check, n0, n1, rows)
+        order.append(slot)
         at += 12 + (n0 + n1) * ROW
+    for slot in order:                  # version 2: the slot map of each entry (28 engine slots a side)
+        entries[slot] += (data[at:at + MAP],)
+        at += MAP
     assert at == length, (at, length)
     return entries
 

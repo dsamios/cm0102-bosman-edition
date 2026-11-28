@@ -35,15 +35,20 @@
  * another record has other IDs and drops the rows). Stored: keyed by the slot of match_stats_matches.tmp, set
  * (or cleared) by each write, with a check of the same IDs, given to the record of each read of that slot.
  *
- * The save part bosman_match_rows.dat, version 1, little endian, written after match_stats.dat only when some
+ * The save part bosman_match_rows.dat, version 2, little endian, written after match_stats.dat only when some
  * slot has extension rows (a save without them is byte for byte the same):
- *   +0  u32 format version (1)
+ *   +0  u32 format version (2)
  *   +4  u32 length of the part in bytes
  *   +8  u32 entries
  *   +12 each entry: u32 slot, u32 check (FNV-1a of the 40 row staff IDs), u8 rows of side 0, u8 rows of side 1,
  *       u16 0, then the rows (0x49 bytes each), side 0 first
- * A later version only adds fields after these. The original never opens the part (the load extracts only
- * parts that end in .tmp, 0x82acbc); a build without it loads the save and shows 20 rows. */
+ *   then (version 2) for each entry in the same order its slot map: 28 bytes a side, side 0 first, the record row
+ *       of each engine slot (20.. an extension row, 0xff none or not known), for the events stored with the match
+ *       (the commentary names slots; Phase 5 of docs/specs/2026-11-27-subs-15-plan.md)
+ * A later version only adds fields after these: a version 1 reader (the bench-of-15 builds) walks the entries and
+ * does not look past them, so it takes the rows of a version 2 part and leaves the maps. The original never opens
+ * the part (the load extracts only parts that end in .tmp, 0x82acbc); a build without it loads the save and shows
+ * 20 rows. */
 #include "win.h"
 #include "../host.h"
 
@@ -62,8 +67,11 @@ enum {
     SIDE_EXT = EXTRA * ROW,
     EXT_BYTES = 2 * SIDE_EXT,
     IDS = 2 * ROWS,
-    LIVE_MAX = 4096
+    LIVE_MAX = 4096,
+    MAP_SLOTS = 28,                                         /* engine slots a side in the slot map (the part's form) */
+    MAP_BYTES = 2 * MAP_SLOTS
 };
+_Static_assert(BENCH_ENGINE_ROWS <= MAP_SLOTS, "the slot map holds every engine slot");
 _Static_assert(ROW0 + ROWS * ROW == 0x11f + BLOCK && 0x744 + BLOCK + 13 + 4 == RECORD_BYTES,
                "match record geometry: two blocks, the event log place +0xd69 (0x729921), the weather +0xd76 (0x72a200)");
 
@@ -77,7 +85,7 @@ _Static_assert(ROW0 + ROWS * ROW == 0x11f + BLOCK && 0x744 + BLOCK + 13 + 4 == R
 #define ZWRITE 0x00932e10u
 #define ZCLOSE 0x00932b00u
 #define PART_NAME "bosman_match_rows.dat"
-#define PART_VERSION 1u
+#define PART_VERSION 2u
 #define PART_HEAD 12u
 #define ENTRY_HEAD 12u
 #define HEADER_ROWS 1000u
@@ -130,10 +138,19 @@ static uint32_t ids_check(const uint32_t ids[IDS])
 
 /* ---- live records ---- */
 
+/* The slot map of a record: the commentary names an engine slot (0x6d7b00 and 0x6d8d10, the live match and the events
+ * stored with a match; bench_record.py, Phase 5), and the record shows the slots in record_order (bench_engine.c). */
+typedef struct {
+    uint8_t row[2][MAP_SLOTS];      /* the record row of each engine slot (20.. extension rows), 0xff none */
+    uint32_t staff[2][MAP_SLOTS];   /* the staff ID in the slot at the fill, for the log; -1 unknown (a load) */
+} SlotMap;
+
 typedef struct {
     uint32_t record, ext;      /* the record and its extension block (g_mem, EXT_BYTES) */
     uint32_t seq;              /* the order of the entries' last fill or read */
     uint8_t n[2];
+    uint8_t mapped;            /* map holds the engine's slots (a fill, or a read of a slot that kept them) */
+    SlotMap map;
     uint32_t ids[IDS];
 } Live;
 
@@ -231,7 +248,7 @@ static void live_prune(void)
         if (live[k].seq < cut) live_remove(k);
 }
 
-static void live_put(uint32_t record, const uint8_t n[2], const uint8_t rows[2][EXTRA][ROW])
+static void live_put(uint32_t record, const uint8_t n[2], const uint8_t rows[2][EXTRA][ROW], const SlotMap *map)
 {
     uint32_t i = live_at(record);
     if (i >= live_n || live[i].record != record) {
@@ -256,6 +273,8 @@ static void live_put(uint32_t record, const uint8_t n[2], const uint8_t rows[2][
         l->n[s] = n[s];
         memcpy(g_mem + l->ext + s * SIDE_EXT, rows[s], (uint32_t)n[s] * ROW);
     }
+    l->mapped = map != NULL;
+    if (map) l->map = *map;
     ids_of(record, l->ids);
     mru = i;
 }
@@ -270,7 +289,9 @@ static void live_clear(void)
 typedef struct {
     uint32_t check;
     uint8_t n[2];
+    uint8_t mapped;
     uint8_t rows[2][EXTRA][ROW];
+    SlotMap map;
 } Stored;
 
 static Stored **stored;
@@ -436,6 +457,21 @@ static void check_rows(uint32_t engine, uint32_t record)
     }
 }
 
+/* RECOMP_SUBS15_LOG: the events of the engine's list (14-byte entries at +0x720, count +6; slot +5, side +6, as
+ * fill_match_record 0x729ff0 reads them from 0x72a269) whose player is in an extension row, with the row the log
+ * gives them (tests/smoke/subs15_run.py checks the names the readers of Phase 5 take against these). */
+static void log_events(uint32_t engine, const SlotMap *map)
+{
+    uint32_t list = rd32(g_mem, engine + 0x8f7a);
+    int count = list ? (int16_t)rd16(g_mem, list + 6) : 0;
+    for (int k = 0; k < count; k++) {
+        uint32_t e = list + 0x720 + (uint32_t)k * 14, side = rd8(g_mem, e + 6) != 0, slot = rd8(g_mem, e + 5);
+        if (slot < MAP_SLOTS && map->row[side][slot] != 0xff && map->row[side][slot] >= ROWS)
+            fprintf(stderr, "recomp: subs15: event code %04x side %u slot %u row %u staff %d\n", rd16(g_mem, e),
+                    side, slot, map->row[side][slot], (int32_t)map->staff[side][slot]);
+    }
+}
+
 /* After fill_match_record wrote the record: the extension rows of each side, or none. */
 void rt_bench_record_fill_extension(uint32_t engine, uint32_t record);
 void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
@@ -471,7 +507,19 @@ void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
     }
     if (rt_unwinding) return;
     if (n[0] || n[1]) {
-        live_put(record, n, (const uint8_t (*)[EXTRA][ROW])rows);
+        /* Which row shows each engine slot: the commentary lines of this record name slots (Phase 5). */
+        SlotMap map;
+        memset(&map, 0xff, sizeof map);
+        uint32_t all = rt_bench_rows_for_engine(engine);
+        for (uint32_t side = 0; side < 2; side++)
+            for (uint32_t slot = 0; slot < all && slot < MAP_SLOTS; slot++) {
+                uint32_t staff = rd32(g_mem, rt_bench_match_player(engine, (int32_t)side, (int32_t)slot) + 0x69);
+                if (!staff) continue;
+                map.row[side][slot] = (uint8_t)rt_bench_record_event_row(engine, side, slot);
+                map.staff[side][slot] = rd32(g_mem, staff);
+            }
+        if (subs15_log_on()) log_events(engine, &map);
+        live_put(record, n, (const uint8_t (*)[EXTRA][ROW])rows, &map);
         if (log_on())
             fprintf(stderr, "recomp: bench record: record %08x has %u and %u extension rows\n", record, n[0], n[1]);
     } else if (live_n) {
@@ -710,7 +758,7 @@ static void attach(uint32_t slot, uint32_t out)
         if (live_n) live_drop(out);
         return;
     }
-    live_put(out, s->n, (const uint8_t (*)[EXTRA][ROW])s->rows);
+    live_put(out, s->n, (const uint8_t (*)[EXTRA][ROW])s->rows, s->mapped ? &s->map : NULL);
 }
 
 /* The extension rows of the record that a write put in slot, or none. */
@@ -729,6 +777,8 @@ static void keep(uint32_t slot, uint32_t record)
     memset(s->rows, 0, sizeof s->rows);
     for (uint32_t side = 0; side < 2; side++)
         memcpy(s->rows[side], g_mem + l->ext + side * SIDE_EXT, (uint32_t)l->n[side] * ROW);
+    s->mapped = l->mapped;
+    if (l->mapped) s->map = l->map; else memset(&s->map, 0xff, sizeof s->map);
     if (log_on()) fprintf(stderr, "recomp: bench record: slot %u keeps %u and %u extension rows\n", slot, s->n[0], s->n[1]);
 }
 
@@ -774,7 +824,7 @@ uint32_t rt_bench_record_part_size(void)
 {
     uint32_t n = PART_HEAD;
     for (uint32_t k = 0; k < stored_cap; k++)
-        if (stored[k]) n += ENTRY_HEAD + (uint32_t)(stored[k]->n[0] + stored[k]->n[1]) * ROW;
+        if (stored[k]) n += ENTRY_HEAD + (uint32_t)(stored[k]->n[0] + stored[k]->n[1]) * ROW + MAP_BYTES;
     return n;
 }
 
@@ -796,6 +846,11 @@ void rt_bench_record_part_encode(uint8_t *out)
             at += (uint32_t)s->n[side] * ROW;
         }
     }
+    for (uint32_t k = 0; k < stored_cap; k++)                     /* version 2: the slot maps, in the same order */
+        if (stored[k]) {
+            if (stored[k]->mapped) memcpy(out + at, stored[k]->map.row, MAP_BYTES); else memset(out + at, 0xff, MAP_BYTES);
+            at += MAP_BYTES;
+        }
     put32(out, PART_VERSION);
     put32(out + 4, size);
     put32(out + 8, entries);
@@ -816,6 +871,8 @@ int rt_bench_record_part_decode(const uint8_t *in, uint32_t n, uint32_t slots)
         if (length - at - ENTRY_HEAD < rows) return -1;
         at += ENTRY_HEAD + rows;
     }
+    uint32_t maps = form >= 2 ? at : 0;                            /* version 2: a slot map an entry after them */
+    if (maps && (length - maps) / MAP_BYTES < entries) return -1;
     store_clear();
     int taken = 0;
     at = PART_HEAD;
@@ -828,6 +885,12 @@ int rt_bench_record_part_decode(const uint8_t *in, uint32_t n, uint32_t slots)
             s->n[0] = n0, s->n[1] = n1;
             memcpy(s->rows[0], in + at + ENTRY_HEAD, (uint32_t)n0 * ROW);
             memcpy(s->rows[1], in + at + ENTRY_HEAD + (uint32_t)n0 * ROW, (uint32_t)n1 * ROW);
+            memset(&s->map, 0xff, sizeof s->map);                  /* staff -1: not saved */
+            s->mapped = 0;
+            if (maps) {
+                memcpy(s->map.row, in + maps + e * MAP_BYTES, MAP_BYTES);
+                for (uint32_t k = 0; k < MAP_BYTES; k++) s->mapped |= s->map.row[k / MAP_SLOTS][k % MAP_SLOTS] != 0xff;
+            }
             taken++;
         }
         at += ENTRY_HEAD + (uint32_t)(n0 + n1) * ROW;
@@ -1021,3 +1084,60 @@ void rt_bench_record_test_write(uint32_t slot, uint32_t record);
 void rt_bench_record_test_write(uint32_t slot, uint32_t record) { keep(slot, record); }
 void rt_bench_record_test_read(uint32_t slot, uint32_t out);
 void rt_bench_record_test_read(uint32_t slot, uint32_t out) { attach(slot, out); }
+
+/* ---- the event log and the commentary (Phase 5 of docs/specs/2026-11-27-subs-15-plan.md, bench_record.py) ---- */
+
+/* RECOMP_SUBS15_LOG prints each name once: a screen redraws its names many times. */
+static int logged_once(uint32_t a, uint32_t b, uint32_t c)
+{
+    static uint32_t seen[512][3];
+    static uint32_t next;
+    for (uint32_t k = 0; k < 512; k++)
+        if (seen[k][0] == a && seen[k][1] == b && seen[k][2] == c) return 1;
+    seen[next][0] = a, seen[next][1] = b, seen[next][2] = c;
+    next = (next + 1) % 512;
+    return 0;
+}
+
+static const char *const EVENT_SITES[] = {
+    "name helper", "overview", "overview tally", "overview shoot-out", "latest scores", "latest scores tally"};
+
+/* A reader of the event log (+0x57, row byte +1, read signed) with a row of 20 or more, which fill_match_record
+ * gives a player in an extension row (20 + its index, rt_bench_record_event_row): the base that the reader's
+ * instructions add 0x190 + field to (row_at - 0x190), the extension row, or the empty row (ids -1, no name) when
+ * the record has none. Only called for such rows, so the original's code runs for rows 0..19 and 0xff. */
+uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, uint32_t site);
+uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, uint32_t site)
+{
+    uint32_t at = rt_bench_record_row_at(record, side & 1u, row & 0xffu);
+    if (subs15_log_on() && !logged_once(record ^ (site << 24), (side & 1u) << 8 | (row & 0xffu), rd32(g_mem, at)))
+        fprintf(stderr, "recomp: subs15: event name %s side %u row %u staff %d\n",
+                site < sizeof EVENT_SITES / sizeof *EVENT_SITES ? EVENT_SITES[site] : "?", side & 1u, row & 0xffu,
+                (int32_t)rd32(g_mem, at));
+    return at - ROW0;
+}
+
+static const char *const COMMENTARY_SITES[] = {"commentary", "commentary second", "report", "report second"};
+
+/* The commentary of a match, Match_Events::show_event_text 0x6d7b00 (0x6d7da3, 0x6d7f1e) and build_report_text
+ * 0x6d8d10 (0x6d8e29, 0x6d8f39), passes an event's engine slot (+5 or +7, side +6 or +8) as the row to
+ * match_events_format_player_name 0x6db2d0. The record ([0x6d7b00 arg 1], [0x6d8d10 arg 1]: MATCH_DAY_ENTRY +0x5f)
+ * shows its rows in record_order (bench_engine.c) when more than 9 are named, so the slot is the row of its last
+ * fill (rt_bench_record_fill_extension). A record without that map (no extension rows: rows are slots) gives the
+ * slot. */
+uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, uint32_t site);
+uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, uint32_t site)
+{
+    slot &= 0xffu;
+    side = (side & 0xffu) != 0;
+    Live *l = live_n ? live_find(record) : NULL;
+    if (!l || !l->mapped || slot >= MAP_SLOTS || l->map.row[side][slot] == 0xff) return slot;
+    uint32_t row = l->map.row[side][slot];
+    if (row != slot && subs15_log_on() && !logged_once(record ^ (site << 24) ^ 0x80000000u, side << 8 | slot,
+                                                     l->map.staff[side][slot]))
+        fprintf(stderr, "recomp: subs15: commentary %s side %u slot %u row %u staff %d, slot staff %d\n",
+                site < sizeof COMMENTARY_SITES / sizeof *COMMENTARY_SITES ? COMMENTARY_SITES[site] : "?", side, slot,
+                row, (int32_t)rd32(g_mem, rt_bench_record_row_at(record, side, row)),
+                (int32_t)l->map.staff[side][slot]);
+    return row;
+}
