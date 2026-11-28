@@ -48,13 +48,16 @@ TRANSFER_MANAGER::update_appearance_clauses_after_match 0x8c39f0 (omissions are 
 0x8c3d05..0x8c3e16, so a named substitute who did not play counts the same with or without a row) and
 RulingBody::process_match 0x7e7ff0 walk them; the contract word of rows 20.. (0x4ca9b7) is a zero word.
 
-Other readers, read and left at 20 rows: they skip a row of index 11 and above whose +0x32 (came on) is 0xff, so an
-unused substitute changes nothing there (with more than 9 substitutions, Phase 4):
-fog_of_war_reveal_match_players 0x5afe00 (0x5afe95), MANAGER_MANAGER::update_board_after_match 0x695240
-(0x6954ac), Comp_Stats::accumulate_match_player_totals 0x4a25f0 (0x4a26c2),
-Club_Records::update_records_for_match 0x444930 (0x445e37), MONTH_RATINGS::record_match_ratings 0x767ee0,
-NationalTeams::record_international_result 0x76b600 (0x76b6a5, 0x76b767, 0x76b864, 0x76ba2b),
-YEAR_RATINGS::record_match_ratings 0x9315d0 (the eleven).
+Phase 4 (end of file) adds the readers that skip a row of index 11 and above whose +0x32 (came on) is 0xff, so an
+unused substitute in an extension row changes nothing there: fog_of_war_reveal_match_players 0x5afe00 (0x5afe95),
+MANAGER_MANAGER::update_board_after_match 0x695240 (0x6954ac), Comp_Stats::accumulate_match_player_totals 0x4a25f0
+(0x4a26c2), Club_Records::update_records_for_match 0x444930 (0x445e37), MONTH_RATINGS::record_match_ratings
+0x767ee0 (0x767f07), NationalTeams::record_international_result 0x76b600 (0x76b6a5, 0x76b767, 0x76b864, 0x76ba2b),
+nation_awards_build_team_of_the_week 0x769c70 (0x769f55), the report pass of PLAYER_SEARCH::scout_match 0x7b5be0
+(0x7b5fa1) and player_search_record_scouted_club_match 0x7bd310 (0x7bd41a); and Fine::is_fine_justified 0x5a69b0,
+which walks only the extension rows of players who came on. Read and left at 20 rows:
+YEAR_RATINGS::record_match_ratings 0x9315d0 takes rows 0..10 only (0x931625), get_player_match_rating_verdict
+0x6ab670 finds the player in rows 0..10 only (0x6ab719, 0x6ab720).
 """
 
 PATCHES = {}
@@ -257,3 +260,153 @@ PATCHES[0x7E82B7] = (0x14, _rows(_RB, "(uint32_t)R8(esp + 0x13u)"))         # cm
 INSNS[0x4CA9B7] = ("mov eax, dword ptr [esp + 0x40]",
                    "eax = " + _call("rt_bench_record_position_word", ["R32(esp + 0x40u)", "(uint32_t)R8(esp + 0xeu)"])
                    + ";")
+
+# ---- Phase 4 (docs/specs/2026-11-27-subs-15-plan.md): more readers after a match walk the extension rows. Each
+# skips a substitute who did not come on (or, Fine, walks only up to the last extension row of one who did), so
+# with 9 or fewer substitutions they read what they read before. RECOMP_SUBS15_LOG: one line a player taken from an
+# extension row (rt_bench_subs15_reader what 3.., b = the row).
+
+def _log(what, row, staff, b):
+    return f"if (({row}) >= 20u) " + _reader(what, row, staff, "0u", b) + " "
+
+
+# Club_Records::update_records_for_match 0x444930 (ebp frame, record [ebp+0xc]; side [esp+0x64] 0..1, 0x444a9c,
+# 0x4473fd; row index [esp+0x74], only compared with 10, 0x445e16). The row is made from the index each pass
+# (0x445e09..0x445e2a) and kept in [esp+0x58]; a substitute who did not come on is skipped (0x445e37), so is a
+# player at or above [0xae2364] (0x445e8b..0x445e94). 20 rows (`cmp eax, 0x14` 0x4473c7).
+_CR, _CR_SIDE, _CR_ROW = "R32(ebp + 0xcu)", "R32(esp + 0x64u)", "R32(esp + 0x74u)"
+INSNS.update({
+    0x445E2A: ("lea ecx, [edx + ecx + 0x190]",
+               f"ecx = {_CR_ROW} < 20u ? edx + ecx + 0x190u : "
+               f"{_call('rt_bench_record_row_at', ['ecx', _CR_SIDE, _CR_ROW])};"),
+    0x445E58: ("lea edx, [eax + eax*4]",
+               _log("3u", _CR_ROW, "eax", "R32(esp + 0x58u)") + "edx = eax + eax * 4u;"),
+})
+PATCHES[0x4473C7] = (0x14, _rows(_CR, _CR_SIDE))                           # cmp eax, 0x14
+
+# MANAGER_MANAGER::update_board_after_match 0x695240 (record [esp+0x48], side byte [esp+0x13]): the rating of the
+# side weighted by minutes. esi = row + 0x34 from 0x695460, index ebx, 20 rows (`add esi, 0x49` 0x695500,
+# `cmp ebx, 0x14` 0x695503). Rows 11.. (0x6954ac) take the minutes from +0x32 (came on, 0xff skipped at 0x6954af),
+# +0x30 and +0x34 and the rating +0x35 (0x6954f5).
+_BD, _BD_SIDE = "R32(esp + 0x48u)", "(uint32_t)R8(esp + 0x13u)"
+INSNS.update({
+    0x6954B4: ("mov cl, byte ptr [esi]",
+               _log("4u", "ebx", "R32(esi - 0x34u)", "esi - 0x34u") + "ecx = (ecx & 0xffffff00u) | R8(esi);"),
+    0x695500: ("add esi, 0x49", f"esi = {_step(_BD, 'esi')};"),
+})
+PATCHES[0x695503] = (0x14, _rows(_BD, _BD_SIDE))                          # cmp ebx, 0x14
+
+# fog_of_war_reveal_match_players 0x5afe00 (record [esp+0x1c], side byte [esp+0x13]; bl is the side only until
+# 0x5afeb7). esi = the row (0x5afe7c), index dl ([esp+0x18]); a substitute who did not come on is skipped
+# (0x5afe95); 0x5b09d0 reveals the player (0x5afec2). 20 rows (`add esi, 0x49` 0x5afecd, `cmp dl, 0x14` 0x5afed0).
+_FW, _FW_SIDE = "R32(esp + 0x1cu)", "(uint32_t)R8(esp + 0x13u)"
+INSNS.update({
+    0x5AFE9B: ("lea ecx, [eax + eax*4]",
+               _log("5u", "(edx & 0xffu)", "eax", "esi") + "ecx = eax + eax * 4u;"),
+    0x5AFECD: ("add esi, 0x49", f"esi = {_step(_FW, 'esi')};"),
+})
+PATCHES[0x5AFED0] = (0x14, _rows(_FW, _FW_SIDE))                          # cmp dl, 0x14
+
+# Comp_Stats::accumulate_match_player_totals 0x4a25f0 (record ebp = [esp+0x208], side esi 0..1, 0x4a27e6): eax =
+# row + 0x32 (0x4a26a4), index edi; a substitute who did not come on is skipped (0x4a26c2); the row's fields are
+# added to the competition's totals (0x4a26ca..0x4a27d8). 20 rows (`add eax, 0x49` 0x4a27d9, `cmp edi, 0x14`
+# 0x4a27dc).
+INSNS.update({
+    0x4A26CA: ("xor ebx, ebx", _log("6u", "edi", "R32(eax - 0x32u)", "eax - 0x32u") + "ebx = 0u;"),
+    0x4A27D9: ("add eax, 0x49", f"eax = {_step('ebp', 'eax')};"),
+})
+PATCHES[0x4A27DC] = (0x14, _rows("ebp", "esi"))                            # cmp edi, 0x14
+
+# MONTH_RATINGS::record_match_ratings 0x767ee0: ebp = row 0 of the side (record + 0x190, + 0x625 a side at
+# 0x767f45; the record argument [esp+0x18] is the side countdown 2, 1 from 0x767ef0), esi the row, index bl. An
+# empty row (+0x1d = 0xfb) and a substitute who did not come on are skipped (0x767efc, 0x767f07); 0x767fa0 adds
+# the row's rating +0x35 to the player's entry (0x768110). 20 rows (`add esi, 0x49` 0x767f39, `cmp bl, 0x14`
+# 0x767f3c).
+_MR_SIDE = "(2u - R32(esp + 0x18u))"
+_MR = f"(ebp - 0x190u - 0x625u * {_MR_SIDE})"
+INSNS.update({
+    0x767F2F: ("push esi", _log("7u", "(ebx & 0xffu)", "R32(esi)", "esi") + "esp -= 4; W32(esp, esi);"),
+    0x767F39: ("add esi, 0x49", f"esi = {_step(_MR, 'esi')};"),
+})
+PATCHES[0x767F3C] = (0x14, _rows(_MR, _MR_SIDE))                          # cmp bl, 0x14
+
+# NationalTeams::record_international_result 0x76b600 (record ebp = [esp+0x78], fixture [esp+0x74]). Four row
+# loops; each skips a row without staff and a substitute who did not come on (0x76b6a5, 0x76b767, 0x76b864,
+# 0x76ba2b): 1. 0x76b699..0x76b6e7 (side bl, row ecx, index dl) marks the player's entry of 0xae2d0c (0x76b6da);
+# 2. 0x76b75b..0x76b7c8 (side [esp+0x12], row esi, index bl) marks the entry and moves the player's last two
+# international dates (0x76b79d..0x76b7b9); 3. 0x76b854..0x76b912 (side [esp+0x12], row edi, index dl =
+# [esp+0x13]) passes the player to 0x8ce920; 4. 0x76ba1f..0x76ba60 (side [esp+0x12], row ecx, index dl, count bl)
+# lists the players who played at [esp+0x20 + count*4] (0x76ba50) for 0x7706c0 (0x76ba80; it sorts the count it is
+# given in place, 0x77070e, and walks it, 0x770ca6..0x770cbf). That list holds 20 dwords (to the return address at
+# [esp+0x70]), so with extension rows it is rt_bench_record_player_list. The captain's row of loop 4 is
+# [record + side*0x625 + 0x153] (0x76b9f3); 0x7706c0 only compares that player (0x770815, 0x77094c).
+_NT, _NT_SIDE = "ebp", "(uint32_t)R8(esp + 0x12u)"
+_NT_LIST = _call("rt_bench_record_player_list", ["R32(esp + 0x78u)", _NT_SIDE, "esp + 0x20u"])
+INSNS.update({
+    0x76B6CB: ("mov eax, dword ptr [eax]",
+               _log("8u", "(edx & 0xffu)", "R32(ecx)", "ecx") + "eax = R32(eax);"),
+    0x76B6E1: ("add ecx, 0x49", f"ecx = {_step(_NT, 'ecx')};"),
+    0x76B7C2: ("add esi, 0x49", f"esi = {_step(_NT, 'esi')};"),
+    0x76B908: ("add edi, 0x49", f"edi = {_step(_NT, 'edi')};"),
+    0x76BA50: ("mov dword ptr [esp + ebp*4 + 0x20], eax", f"W32({_NT_LIST} + ebp * 4u, eax);"),
+    0x76BA5A: ("add ecx, 0x49", f"ecx = {_step(_NT, 'ecx')};"),
+    0x76BA6E: ("lea edx, [esp + 0x20]", f"edx = {_NT_LIST};"),
+})
+PATCHES[0x76B6E4] = (0x14, _rows(_NT, "(ebx & 0xffu)"))                    # cmp dl, 0x14
+PATCHES[0x76B7C5] = (0x14, _rows(_NT, _NT_SIDE))                           # cmp bl, 0x14
+PATCHES[0x76B90B] = (0x14, _rows(_NT, _NT_SIDE))                           # cmp dl, 0x14
+PATCHES[0x76BA5D] = (0x14, _rows(_NT, _NT_SIDE))                           # cmp dl, 0x14
+
+# nation_awards_build_team_of_the_week 0x769c70: the record read into [esp+0x2b0] (0x769e56..0x769e65), side byte
+# [esp+0x13], ebp the row (0x769f39), index bl. A substitute who did not come on is skipped (0x769f55); a player's
+# entry takes the row's rating +0x35 (0x769fe4) and, for rows 11.., the player's own position (0x76a009..0x76a02e;
+# rows 0..10 the slot's position word, 0x769ff0). 20 rows (`add ebp, 0x49` 0x76a04e, `cmp bl, 0x14` 0x76a051).
+_TW, _TW_SIDE = "(esp + 0x2b0u)", "(uint32_t)R8(esp + 0x13u)"
+INSNS.update({
+    0x769FBE: ("mov al, byte ptr [esp + 0x13]",
+               _log("9u", "(ebx & 0xffu)", "R32(ebp)", "ebp") + "eax = (eax & 0xffffff00u) | R8(esp + 0x13u);"),
+    0x76A04E: ("add ebp, 0x49", f"ebp = {_step(_TW, 'ebp')};"),
+})
+PATCHES[0x76A051] = (0x14, _rows(_TW, _TW_SIDE))                          # cmp bl, 0x14
+
+# Fine::is_fine_justified 0x5a69b0: the record read into [esp+0xa4] (0x5a6d05..0x5a6d1d); the side is the one whose
+# club ([esp+0xa4] or [esp+0xa8]) is the player's ([[ebx+0x39]], 0x5a6d22..0x5a6d48; ebx is kept in the loop). ecx
+# = row + 0x2e (0x5a6d53), index esi; the row of the player (0x5a6d59) decides by +0x2c, +0x2d, +0x2e and +0x2f;
+# with no row the fine is decided by a random number (0x5a6c98..0x5a6cbc). Unused substitutes are not skipped, so
+# only the extension rows of players who came on are walked (rt_bench_record_rows_played). 20 rows (`add ecx,
+# 0x49` 0x5a6ddd, `cmp esi, 0x14` 0x5a6de0).
+_FN = "(esp + 0xa4u)"
+_FN_SIDE = "(R32(esp + 0xa4u) == R32(R32(ebx + 0x39u)) ? 0u : 1u)"
+INSNS.update({
+    0x5A6D5E: ("mov dl, byte ptr [ecx - 2]",
+               _log("10u", "esi", "edi", "ecx - 0x2eu") + "edx = (edx & 0xffffff00u) | R8(ecx - 2u);"),
+    0x5A6DDD: ("add ecx, 0x49", f"ecx = {_step(_FN, 'ecx')};"),
+})
+PATCHES[0x5A6DE0] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_SIDE]))   # cmp esi, 0x14
+
+# PLAYER_SEARCH::scout_match 0x7b5be0, the report pass 0x7b5f8e..0x7b61ea (record [esp+0x324], side byte
+# [esp+0x34], edi = row + 0x30 from 0x7b5f8a, index [esp+0x18]): a substitute who did not come on is skipped
+# (0x7b5fa1); the minutes and the rating of the row go to the scout's report. 20 rows (`add edi, 0x49` 0x7b61bf,
+# `cmp eax, 0x14` 0x7b61c3).
+_SC, _SC_SIDE = "R32(esp + 0x324u)", "(uint32_t)R8(esp + 0x34u)"
+INSNS.update({
+    0x7B5FB7: ("lea ecx, [eax + eax*4]",
+               _log("11u", "R32(esp + 0x18u)", "eax", "edi - 0x30u") + "ecx = eax + eax * 4u;"),
+    0x7B61BF: ("add edi, 0x49", f"edi = {_step(_SC, 'edi')};"),
+})
+PATCHES[0x7B61C3] = (0x14, _rows(_SC, _SC_SIDE))                          # cmp eax, 0x14
+
+# player_search_record_scouted_club_match 0x7bd310 (called by scout_match; record [esp+0x22c], the scouted club's
+# side byte [esp+0x13], index byte [esp+0x12]): the row is made from the index each pass (0x7bd3de..0x7bd3fb, edi);
+# a substitute who did not come on is skipped (0x7bd41a); the row's fields go to the club's 50-player history
+# (0x7bd4f0..0x7bd65c). 20 rows (`cmp dl, 0x14` 0x7bd671).
+_CH, _CH_SIDE, _CH_ROW = "R32(esp + 0x22cu)", "(uint32_t)R8(esp + 0x13u)", "(uint32_t)R8(esp + 0x12u)"
+INSNS.update({
+    0x7BD3F4: ("lea edi, [eax + ecx + 0x190]",
+               f"edi = {_CH_ROW} < 20u ? eax + ecx + 0x190u : "
+               f"{_call('rt_bench_record_row_at', ['ecx', _CH_SIDE, _CH_ROW])};"),
+    0x7BD3FB: ("mov eax, dword ptr [eax + ecx + 0x190]", "eax = R32(edi);"),
+    0x7BD424: ("mov ecx, dword ptr [0xae23bc]",
+               _log("12u", _CH_ROW, "eax", "edi") + "ecx = R32(0xae23bcu);"),
+})
+PATCHES[0x7BD671] = (0x14, _rows(_CH, _CH_SIDE))                          # cmp dl, 0x14

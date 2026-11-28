@@ -595,15 +595,47 @@ uint32_t rt_bench_record_position_word(uint32_t p, uint32_t row)
     return row < ROWS ? p : rt_bench_record_row_at(0, 0, 0xff) + 8u;
 }
 
+/* Rows of a side up to the last extension row of a player who came on (+0x32 not 0xff; they come before the
+ * unused ones, rt_bench_record_overflow). For a reader that does not skip unused substitutes itself
+ * (Fine::is_fine_justified 0x5a69b0), so with 9 or fewer substitutions it walks the 20 rows as before. */
+uint32_t rt_bench_record_rows_played(uint32_t record, uint32_t side);
+uint32_t rt_bench_record_rows_played(uint32_t record, uint32_t side)
+{
+    uint32_t n = rt_bench_record_rows(record, side);
+    while (n > ROWS && rd8(g_mem, rt_bench_record_row_at(record, side, n - 1) + 0x32) == 0xff) n--;
+    return n;
+}
+
+/* NationalTeams::record_international_result 0x76b600 lists the players of a side who played in a stack array of
+ * 20 dwords at [esp+0x20] (0x76ba50; [esp+0x70] is the return address) for 0x7706c0. With extension rows up to
+ * 11 + 15 played, so the list goes to a buffer of the rows a side can have; else the stack array as before. */
+uint32_t rt_bench_record_player_list(uint32_t record, uint32_t side, uint32_t stack);
+uint32_t rt_bench_record_player_list(uint32_t record, uint32_t side, uint32_t stack)
+{
+    static uint32_t list;
+    if (rt_bench_record_rows(record, side) <= ROWS) return stack;
+    if (!list) list = win_static_alloc((ROWS + EXTRA) * 4u);
+    return list;
+}
+
 /* RECOMP_SUBS15_LOG: what a reader after a match takes from an extension row (bench_record.py, Phase 3 of
  * docs/specs/2026-11-27-subs-15-plan.md). what 0: PlayerStats::record_match 0x7c0d70 at 0x7c11b0, a = the stats
  * entry, b = the row; 1: update_appearance_clauses_after_match 0x8c39f0 counts the player as played (0x8c3b5e);
- * 2: RulingBody::process_match 0x7e7ff0 passes the row (b) to the body's booking slot (0x7e82a1). */
+ * 2: RulingBody::process_match 0x7e7ff0 passes the row (b) to the body's booking slot (0x7e82a1). Phase 4, what 3..
+ * (READERS below, b = the row): the reader takes the player of the row. */
+static const char *const READERS[] = {
+    "club records", "board", "fog of war", "competition totals", "month ratings", "national team", "team of the week",
+    "fine", "scout report", "club history"
+};
+
 void rt_bench_subs15_reader(uint32_t what, uint32_t row, uint32_t staff, uint32_t a, uint32_t b);
 void rt_bench_subs15_reader(uint32_t what, uint32_t row, uint32_t staff, uint32_t a, uint32_t b)
 {
     if (!subs15_log_on()) return;
-    if (what == 0)
+    if (what >= 3 && what - 3 < sizeof READERS / sizeof READERS[0])
+        fprintf(stderr, "recomp: subs15: %s row %u staff %d: came on %u, rating %u\n", READERS[what - 3], row,
+                (int32_t)staff, rd8(g_mem, b + 0x32), rd8(g_mem, b + 0x35));
+    else if (what == 0)
         fprintf(stderr, "recomp: subs15: stats row %u staff %d: appearances %u as substitute %u, rating %u total %u, "
                 "+0x2c %u total %u, +0x2d %u total %u\n", row, (int32_t)staff, rd8(g_mem, a), rd8(g_mem, a + 1),
                 rd8(g_mem, b + 0x35), rd16(g_mem, a + 0xe), rd8(g_mem, b + 0x2c), rd8(g_mem, a + 0xb),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 and 3).
+"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 4).
 
 Usage: python3 tests/smoke/subs15_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
 
@@ -18,7 +18,11 @@ are extension rows). It passes when:
   bench_record.c): PlayerStats::record_match counts an appearance as substitute, the rating and the cards (+0x2c,
   +0x2d) of some, and the appearance clauses count them as played. Lines of the discipline reader (the ruling
   body's booking slot) are counted and printed; a friendly passes only some offences to it, so they are not required
-  (in 14 days none of them has a card; --days 40 reaches league matches where booked ones do).
+  (in 14 days none of them has a card; --days 40 reaches league matches where booked ones do);
+- more readers after a match take players who came on from extension rows (Phase 4): the club records, the board
+  and the competition totals (all reached by friendlies); no reader takes an unused substitute (came on 255) from
+  one. The month ratings, the team of the week, the fog of war (game option), the national teams, fines and scouts
+  are counted and printed, not required (friendlies do not reach them).
 The work folder stays in <out folder>.
 """
 import os
@@ -49,6 +53,20 @@ def readers(text):
     discipline = DISCIPLINE.findall(text)
     booked = sum(int(a) > 0 or int(b) > 0 for _r, _s, a, b in discipline)
     return len(ok), rated, carded, len(CLAUSES.findall(text)), len(discipline), booked
+
+
+MORE = re.compile(r'recomp: subs15: ([a-z ]+) row (\d+) staff (-?\d+): came on (\d+), rating (\d+)')
+REQUIRED = ('club records', 'board', 'competition totals')
+
+
+def more_readers(text):
+    """{reader: lines} of the Phase 4 readers, and the lines that took a substitute who did not come on."""
+    lines = MORE.findall(text)
+    counts = {}
+    for name, *_ in lines:
+        counts[name] = counts.get(name, 0) + 1
+    unused = sum(int(on) == 0xff or int(row) < 20 for _n, row, _s, on, _r in lines)
+    return counts, unused
 
 
 def summary(text):
@@ -102,6 +120,10 @@ def main():
               f'with a card {carded}), appearance clauses {clauses}, discipline {discipline} (with a card {booked})')
         ok = ok and on and twelve > 0 and extension > 0 and allowed > 9 and not boxes
         ok = ok and counted > 0 and rated > 0 and carded > 0 and clauses > 0
+        counts, unused = more_readers(text)
+        print(f'{log.parent.name}: more readers: ' + ', '.join(f'{k} {v}' for k, v in sorted(counts.items()))
+              + f'; unused substitutes taken {unused}')
+        ok = ok and all(counts.get(name, 0) > 0 for name in REQUIRED) and not unused
     print('PASS' if ok else 'FAIL')
     return 0 if ok else 1
 
