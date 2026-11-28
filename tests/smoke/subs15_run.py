@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phase 2).
+"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 and 3).
 
 Usage: python3 tests/smoke/subs15_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
 
@@ -13,7 +13,12 @@ are extension rows). It passes when:
 - some match has 12 or more substitutes who came on in a side, and the fixture allows more than 9 (+0x4d bits 4..7);
 - some player who came on is in an extension row (row 20 or more);
 - no message box of the game shows (stderr), and the days are played to the end (the same-save steps save the game);
-- both games save the same game (repeatable).
+- both games save the same game (repeatable);
+- the readers after a match take players who came on from extension rows (Phase 3, RECOMP_SUBS15_LOG lines of
+  bench_record.c): PlayerStats::record_match counts an appearance as substitute, the rating and the cards (+0x2c,
+  +0x2d) of some, and the appearance clauses count them as played. Lines of the discipline reader (the ruling
+  body's booking slot) are counted and printed; a friendly passes only some offences to it, so they are not required
+  (in 14 days none of them has a card; --days 40 reaches league matches where booked ones do).
 The work folder stays in <out folder>.
 """
 import os
@@ -26,6 +31,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import smoke_run  # noqa: E402
 
 LINE = re.compile(r'recomp: subs15: record ([0-9a-f]{8}) fixture word ([0-9a-f]{4}) side (\d): (\d+) came on, rows([ \d]*)')
+
+
+STATS = re.compile(r'recomp: subs15: stats row (\d+) staff (-?\d+): appearances (\d+) as substitute (\d+), '
+                   r'rating (\d+) total (\d+), \+0x2c (\d+) total (\d+), \+0x2d (\d+) total (\d+)')
+CLAUSES = re.compile(r'recomp: subs15: appearance clauses row (\d+) staff (-?\d+): played')
+DISCIPLINE = re.compile(r'recomp: subs15: discipline row (\d+) staff (-?\d+): booking slot, \+0x2c (\d+) \+0x2d (\d+)')
+
+
+def readers(text):
+    """(stats lines, with a rating, with a card, appearance clause lines, discipline lines, with a card) of extension
+    rows."""
+    stats = [tuple(int(v) for v in m) for m in STATS.findall(text)]
+    ok = [s for s in stats if s[0] >= 20 and s[2] >= 1 and s[3] >= 1]
+    rated = sum(s[4] > 0 and s[5] >= s[4] for s in ok)
+    carded = sum((s[6] > 0 and s[7] >= s[6]) or (s[8] > 0 and s[9] >= s[8]) for s in ok)
+    discipline = DISCIPLINE.findall(text)
+    booked = sum(int(a) > 0 or int(b) > 0 for _r, _s, a, b in discipline)
+    return len(ok), rated, carded, len(CLAUSES.findall(text)), len(discipline), booked
 
 
 def summary(text):
@@ -74,7 +97,11 @@ def main():
         print(f'{log.parent.name}: bench of 15 on {on}, sides logged {sides}, most came on {most}, sides with 12+ '
               f'{twelve}, came on in extension rows {extension}, most allowed {allowed}, message boxes {boxes}')
         print(f'{log.parent.name}: rows of players who came on: {used}')
+        counted, rated, carded, clauses, discipline, booked = readers(text)
+        print(f'{log.parent.name}: extension rows read after a match: stats {counted} (with a rating {rated}, '
+              f'with a card {carded}), appearance clauses {clauses}, discipline {discipline} (with a card {booked})')
         ok = ok and on and twelve > 0 and extension > 0 and allowed > 9 and not boxes
+        ok = ok and counted > 0 and rated > 0 and carded > 0 and clauses > 0
     print('PASS' if ok else 'FAIL')
     return 0 if ok else 1
 

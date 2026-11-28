@@ -9,15 +9,16 @@ extension rows, so a game with 9 or fewer named substitutes, or with the layouts
 Read in the original (clean 3.9.68 cm0102.exe):
 
 - CONTRACT_MANAGER::update_after_match 0x4ca6d0 (thiscall fixture, record; ebp frame, record = [ebp+0xc], side =
-  byte [esp+0xd]). The row loop 0x4ca8d5..0x4cad64 walks edi (the row), [esp+0x28] (row + 0x32) and [esp+0x40]
-  (the header word at +0x35 + row*2, left as it is) for 20 rows (`cmp al, 0x14` at 0x4cad52), and removes each
-  player it meets from a copy of the club's 50 squad slots (0x4cad09..0x4cad2b). The second loop 0x4cae98..0x4cb074
-  treats each squad player left in that copy as left out of the squad: update_player_reputation_after_match
-  0x6d26b0, the omission count contract +0x3e (+1, 0x4cafdb), a move between first team and reserves
-  (CONTRACT_MANAGER::toggle_squad_placement 0x4cbd20 at 8 or 14 omissions, 0x4cafe7..0x4cb02b), morale -8
-  (0x4cb030..0x4cb051) and contract_manager_lower_match_morale 0x4cb250. A named substitute who did not come on
-  and has a row goes through the playing-time path of the first loop instead (minutes 0, 0x4ca9f2..0x4caa0d,
-  0x4cab2c..0x4cac64: +0x3e or +0x3f, morale -4 or raise/lower) and the result morale +-3 (0x4cac6a..0x4cad06).
+  byte [esp+0xd]). The row loop 0x4ca8d5..0x4cad64 walks edi (the row), [esp+0x28] (row + 0x32) and [esp+0x40] (the
+  header word at +0x35 + row*2; a zero word for rows 20.., end of file) for 20 rows (`cmp al, 0x14` at 0x4cad52),
+  and removes each player it meets from a copy of the club's 50 squad slots (0x4cad09..0x4cad2b). The second loop
+  0x4cae98..0x4cb074 treats each squad player left in that copy as left out of the squad:
+  update_player_reputation_after_match 0x6d26b0, the omission count contract +0x3e (+1, 0x4cafdb), a move between
+  first team and reserves (CONTRACT_MANAGER::toggle_squad_placement 0x4cbd20 at 8 or 14 omissions,
+  0x4cafe7..0x4cb02b), morale -8 (0x4cb030..0x4cb051) and contract_manager_lower_match_morale 0x4cb250. A named
+  substitute who did not come on and has a row goes through the playing-time path of the first loop instead (minutes
+  0, 0x4ca9f2..0x4caa0d, 0x4cab2c..0x4cac64: +0x3e or +0x3f, morale -4 or raise/lower) and the result morale +-3
+  (0x4cac6a..0x4cad06).
 - Injury::apply_match_effects 0x62c080 (thiscall fixture, record = [esp+0x38]; side countdown [esp+0x24] 2, 1).
   Every row with staff (also an unused substitute: minutes 0, 0x62c108..0x62c111) goes to Injury::set_match_condition
   0x62bd10 with the row's condition word +0x36 (0x62c1c9..0x62c1d6). Row pointer edx = row + 0x30, `add edx, 0x49`
@@ -41,13 +42,17 @@ Read in the original (clean 3.9.68 cm0102.exe):
   0xd is set only at pass 0 (0x7230ad tests the pass). Rows 20.. are drawn once (number, name; their cells start
   empty, as an unused substitute's row stays after 0x723350).
 
+With more than 9 substitutions players who came on are in extension rows too (Phase 3 of
+docs/specs/2026-11-27-subs-15-plan.md, at the end of this file): PlayerStats::record_match 0x7c0d70,
+TRANSFER_MANAGER::update_appearance_clauses_after_match 0x8c39f0 (omissions are counted from the squad list,
+0x8c3d05..0x8c3e16, so a named substitute who did not play counts the same with or without a row) and
+RulingBody::process_match 0x7e7ff0 walk them; the contract word of rows 20.. (0x4ca9b7) is a zero word.
+
 Other readers, read and left at 20 rows: they skip a row of index 11 and above whose +0x32 (came on) is 0xff, so an
-unused substitute changes nothing there: PlayerStats::record_match 0x7c0d70 (0x7c0ff5),
-TRANSFER_MANAGER::update_appearance_clauses_after_match 0x8c39f0 (0x8c3b51; omissions are counted from the squad
-list, 0x8c3d05..0x8c3e16, so a named substitute who did not play counts the same with or without a row),
+unused substitute changes nothing there (with more than 9 substitutions, Phase 4):
 fog_of_war_reveal_match_players 0x5afe00 (0x5afe95), MANAGER_MANAGER::update_board_after_match 0x695240
-(0x6954ac), Comp_Stats::accumulate_match_player_totals 0x4a25f0 (0x4a26c2), RulingBody::process_match 0x7e7ff0
-(0x7e8208), Club_Records::update_records_for_match 0x444930 (0x445e37), MONTH_RATINGS::record_match_ratings 0x767ee0,
+(0x6954ac), Comp_Stats::accumulate_match_player_totals 0x4a25f0 (0x4a26c2),
+Club_Records::update_records_for_match 0x444930 (0x445e37), MONTH_RATINGS::record_match_ratings 0x767ee0,
 NationalTeams::record_international_result 0x76b600 (0x76b6a5, 0x76b767, 0x76b864, 0x76ba2b),
 YEAR_RATINGS::record_match_ratings 0x9315d0 (the eleven).
 """
@@ -185,3 +190,70 @@ PATCHES[0x7B5F2D] = (0x5B4, "(0x49u * " + _rows("R32(esp + 0x324u)", "(uint32_t)
 # 10 rows). In passes 2 and 3 the offset counts from row 20, so there it reads as a substitute's.
 PATCHES[0x723634] = (0x323, "(R32(esp + 0x28u) >= 0xc4au ? 0u : 0x323u)")            # cmp [esp + 0x1c], 0x323
 PATCHES[0x723756] = (0x2DA, "(R32(esp + 0x28u) >= 0xc4au ? 0xffffffffu : 0x2dau)")    # cmp [esp + 0x1c], 0x2da
+
+# ---- With more than 9 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phase 3): players who came on are in
+# extension rows too, so these readers after a match walk them. RECOMP_SUBS15_LOG prints what each reader takes from
+# an extension row (rt_bench_subs15_reader, bench_record.c); the calls run only for rows 20.., which exist only with
+# extension rows.
+
+def _reader(what, row, staff, a, b):
+    return _call("rt_bench_subs15_reader", [what, row, staff, a, b], ret="void") + ";"
+
+
+# PlayerStats::record_match 0x7c0d70 (ebp frame, record [ebp+0xc], side [esp+0x20] 0..1 (0x7c0e4a, 0x7c1333)). The
+# row loop 0x7c0fbf..0x7c1329: row esi from record + side*0x625 + 0x190 (0x7c0fe9), index [esp+0x18] (edx), 20 rows
+# (`cmp edx, 0x14` 0x7c1322). The index is only compared with 10 and 11 (0x7c0ff0 a substitute who did not come on
+# (+0x32 = 0xff) is skipped; 0x7c1106 a substitute appearance; 0x7c11ee the minutes), so a row 20.. counts as a
+# substitute's. The stats entry eax (0x7c3920 or 0x7c5d80): +0 appearances, +1 as substitute (0x7c10fe..0x7c110d),
+# +0xb and +0xc the row's +0x2c and +0x2d (0x7c118a..0x7c119d), the word +0xe the sum of the row's rating +0x35
+# (0x7c11ab..0x7c11b0). In a friendly the entry is the friendly kind (0x7c0e75..0x7c0e95), the walk is the same.
+_PS = "R32(ebp + 0xcu)"
+INSNS.update({
+    0x7C11B0: ("add word ptr [eax + 0xe], dx",
+               "W16(eax + 0xeu, R16(eax + 0xeu) + edx); if (R32(esp + 0x18u) >= 20u) "
+               + _reader("0u", "R32(esp + 0x18u)", "R32(esi)", "eax", "esi")),
+    0x7C131F: ("add esi, 0x49", f"esi = {_step(_PS, 'esi')};"),
+})
+PATCHES[0x7C1322] = (0x14, _rows(_PS, "R32(esp + 0x20u)"))                  # cmp edx, 0x14
+
+# TRANSFER_MANAGER::update_appearance_clauses_after_match 0x8c39f0 (record [esp+0x1e0], side byte [esp+0x11], row
+# byte [esp+0x13]). Each pass makes the row as ecx = record + side*0x625 + row*0x49 (0x8c3b18..0x8c3b2e) and reads
+# [ecx+0x190] (staff), [ecx+0x1ad] and, for row 11 and up, [ecx+0x1c2] (+0x32, came on: 0x8c3b4c..0x8c3b58); a
+# player who played counts an appearance for his clauses (0x8c3b5e..0x8c3cb2) and leaves the omission list
+# [esp+0x48] (0x8c3cb7..0x8c3ccb). 20 rows (`cmp dl, 0x14` 0x8c3cd9).
+_AC_ROW, _AC_SIDE = "(uint32_t)R8(esp + 0x13u)", "(uint32_t)R8(esp + 0x11u)"
+INSNS.update({
+    0x8C3B2E: ("add ecx, eax",
+               f"ecx = {_AC_ROW} < 20u ? ecx + eax : ecx + {_off('ecx', _AC_SIDE, _AC_ROW)};"),
+    0x8C3B5E: ("mov ecx, dword ptr [0xae23bc]",
+               f"if ({_AC_ROW} >= 20u) " + _reader("1u", _AC_ROW, "eax", "0u", "0u")
+               + " ecx = R32(0xae23bcu);"),
+})
+PATCHES[0x8C3CD9] = (0x14, _rows("R32(esp + 0x1e0u)", _AC_SIDE))           # cmp dl, 0x14
+
+# RulingBody::process_match 0x7e7ff0 (thiscall; after 0x20 bytes of locals and pushes the fixture is [esp+0x24],
+# the record [esp+0x28]; side byte [esp+0x13], row byte [esp+0x34]). edi = row + 0x32 from record + side*0x625 +
+# 0x1c2 (0x7e81e3), ebp = the row (0x7e81ed), 20 rows (`add edi, 0x49` 0x7e82b2, `cmp dl, 0x14` 0x7e82b7). A
+# substitute who did not come on is skipped (0x7e8203..0x7e820b). The row goes to Discipline::handle_referee_assault
+# 0x55e300 and to the body's booking slot (vtable +8, 0x7e82a1..0x7e82ab; 30 forms, 0x7db150..0x7e4410 and 0x4011f0),
+# which read only fields 0..0x48 of the row they get. In a friendly ([esp+0x1c] = 1, 0x7e8013..0x7e8027) only
+# some offences reach the slot (0x7e8270..0x7e829f).
+_RB = "R32(esp + 0x28u)"
+INSNS.update({
+    0x7E82A1: ("mov eax, dword ptr [esp + 0x24]",
+               "if ((uint32_t)R8(esp + 0x34u) >= 20u) "
+               + _reader("2u", "(uint32_t)R8(esp + 0x34u)", "R32(ebp)", "0u", "ebp")
+               + " eax = R32(esp + 0x24u);"),
+    0x7E82B2: ("add edi, 0x49", f"edi = {_step(_RB, 'edi')};"),
+})
+PATCHES[0x7E82B7] = (0x14, _rows(_RB, "(uint32_t)R8(esp + 0x13u)"))         # cmp dl, 0x14
+
+# CONTRACT_MANAGER::update_after_match 0x4ca6d0 (above) also walks the word [esp+0x40] = block + 0x35 + row*2
+# (0x4ca8c4, + 2 a row at 0x4cad49), read once at 0x4ca9b7: when it is 1 and the row's +0x22 is set, the bonus of
+# contract +0x18 is paid (0x4ca9bb..0x4ca9da). fill_match_record writes the formation's 11 slot positions at block
+# +0x35 and the 11 attacking positions at +0x4b (Formation::get_slot_position 0x5b2ae0, 0x72a711..0x72a743), so
+# rows 0..10 read their slot's position and rows 11..19 the attacking positions of slots 0..8, as in the original.
+# Rows 20.. have no slot (past +0x5f are other header fields: +0x61, +0x65, +0x69..), so they read a zero word.
+INSNS[0x4CA9B7] = ("mov eax, dword ptr [esp + 0x40]",
+                   "eax = " + _call("rt_bench_record_position_word", ["R32(esp + 0x40u)", "(uint32_t)R8(esp + 0xeu)"])
+                   + ";")
