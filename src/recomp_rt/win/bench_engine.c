@@ -159,6 +159,19 @@ static int has_event(uint32_t engine, uint32_t side, uint32_t slot, int logged_o
     return 0;
 }
 
+/* Test switch RECOMP_SUBS15_EVENTS_OUT=1 (screen checks of Phase 5, docs/specs/2026-11-27-subs-15-plan.md): with more
+ * than 9 who came on, those with a logged event give up rows 11..19 first, the reverse of the order below, so their
+ * events name extension rows (20 + index) and the slots of the rows after them move. Off, the game's order. */
+static int events_out(void)
+{
+    static int on = -1;
+    if (on < 0) {
+        const char *v = getenv("RECOMP_SUBS15_EVENTS_OUT");
+        on = v && !strcmp(v, "1");
+    }
+    return on;
+}
+
 /* order[row] = slot for the 20 rows; 0 when the side shows its slots as they are. */
 static int record_order(uint32_t engine, uint32_t side, uint8_t order[BENCH_LEGACY_PLAYERS])
 {
@@ -179,7 +192,7 @@ static int record_order(uint32_t engine, uint32_t side, uint8_t order[BENCH_LEGA
      * docs/specs/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). 9 or fewer: all keep their rows. */
     for (int pass = 0; pass < 2; pass++)
         for (uint32_t s = rows; s-- > 11 && came > BENCH_LEGACY_PLAYERS - 11;)
-            if (keep[s] && (pass || !has_event(engine, side, s, 1))) keep[s] = 0, came--;
+            if (keep[s] && (pass || has_event(engine, side, s, 1) == events_out())) keep[s] = 0, came--;
     /* Passes, each in bench order: came on and kept, named with an event, the rest (the bench of 15's order). */
     for (int pass = 0; pass < 3; pass++)
         for (uint32_t s = 11; s < rows && n < BENCH_LEGACY_PLAYERS; s++) {
