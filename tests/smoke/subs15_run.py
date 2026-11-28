@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 5).
+"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 5 and 8).
 
 Usage: python3 tests/smoke/subs15_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
        [--quit-ms n]
@@ -24,7 +24,8 @@ are extension rows). It passes when:
 - more readers after a match take players who came on from extension rows (Phase 4): the club records, the board
   and the competition totals (all reached by friendlies); no reader takes an unused substitute (came on 255) from
   one. The month ratings, the team of the week, the fog of war (game option), the national teams, fines and scouts
-  are counted and printed, not required (friendlies do not reach them);
+  are counted and printed, not required (friendlies do not reach them). Phase 8: the competition stats
+  (Comp_Stats::record_match_result 0x49f570) and the reaction news (0x6b79a0) are required too (14 days reach both);
 - the events of players in extension rows are logged at the fill (Phase 5: code, side, slot, row, staff), and some
   exist. The event readers (the name helper, Match Overview, Latest Scores) and the commentary's slot map log the
   names they take from rows 20.. and the slots they map to another row; the days play without these screens, so
@@ -66,7 +67,7 @@ def readers(text):
 
 
 MORE = re.compile(r'recomp: subs15: ([a-z ]+) row (\d+) staff (-?\d+): came on (\d+), rating (\d+)')
-REQUIRED = ('club records', 'board', 'competition totals')
+REQUIRED = ('club records', 'board', 'competition totals', 'competition stats', 'reaction news')
 
 
 def more_readers(text):

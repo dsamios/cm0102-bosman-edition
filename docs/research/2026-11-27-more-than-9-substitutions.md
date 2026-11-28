@@ -34,7 +34,7 @@ match (fixture `+0x47 == 0xfd`, `0x6b6021`, `0x6b60eb`, `0x6b610f`), not for a f
 | `update_appearance_clauses_after_match` 0x8c39f0 (`0x6b6147`) | yes | `0x8c3a5b` |
 | `Club_Records::update_records_for_match` 0x444930 (`0x6b6154`) | yes | `0x444b3e`, `0x445f69`, `0x4473e1` |
 | `Staff_Records::record_match_result` 0x868830, awards 0x4134c0, board 0x6951e0 → 0x695240 | yes | board `0x6952c4`, `0x695868` |
-| `Comp_Stats` 0x49f570 / 0x4a25f0 | no: only from `Cup::process_fixture` 0x51a150 and `League::add_result` 0x685d30 | |
+| `Comp_Stats` 0x49f570 / 0x4a25f0 (both walk 20 rows: 0x4a197a, 0x4a27dc) | no: only from `Cup::process_fixture` 0x51a150 and `League::add_result` 0x685d30 | |
 
 The friendly tests skip parts of each function, not the whole function. So a friendly reaches almost every
 reader a league match does. Friendly-only saves only the competition statistics and cup honours.
@@ -118,7 +118,10 @@ wrong name, or with an id past the name tables a garbage name or a crash.
 
 Not event readers, though the earlier list named some of them: `match_day_post_player_reaction_news` 0x6b79a0
 and `Media::create_player_media_story` 0x72c1f0 read Staff fields at +0x57..+0x5a. `nation_awards_build_team_of_the_week`
-0x769c70 and `Comp_Stats::record_match_result` 0x49f570 read rows and dates. `PlayerStats::record_match`
+0x769c70 and `Comp_Stats::record_match_result` 0x49f570 read rows and dates. Correction (review of 2026-11-28):
+0x6b79a0 also walks 20 rows of the record (row + 0x3e from 0x6b7b9d, step 0x6b7c7c, bound 0x6b7c7f) for the player
+who gets a reaction story, and 0x49f570 walks 20 rows (from the index at 0x4a0b32, bound 0x4a197a) for the
+competition's player stats, so both are row readers; Phase 8 of the plan patches them. `PlayerStats::record_match`
 0x7c0d70, `RulingBody::process_match` 0x7e7ff0, `update_appearance_clauses_after_match` 0x8c39f0,
 `Club_Records::update_records_for_match` 0x444930, board 0x695240, fog of war 0x5afe00, 0x4a25f0, 0x767ee0,
 0x76b600, 0x9315d0, `AWARD_MANAGER::process_fixture` 0x4134c0 and the screens of read_match_record callers

@@ -645,7 +645,8 @@ uint32_t rt_bench_record_position_word(uint32_t p, uint32_t row)
 
 /* Rows of a side up to the last extension row of a player who came on (+0x32 not 0xff; they come before the
  * unused ones, rt_bench_record_overflow). For a reader that does not skip unused substitutes itself
- * (Fine::is_fine_justified 0x5a69b0), so with 9 or fewer substitutions it walks the 20 rows as before. */
+ * (Fine::is_fine_justified 0x5a69b0, match_day_post_player_reaction_news 0x6b79a0), so with 9 or fewer substitutions
+ * it walks the 20 rows as before. */
 uint32_t rt_bench_record_rows_played(uint32_t record, uint32_t side);
 uint32_t rt_bench_record_rows_played(uint32_t record, uint32_t side)
 {
@@ -669,11 +670,11 @@ uint32_t rt_bench_record_player_list(uint32_t record, uint32_t side, uint32_t st
 /* RECOMP_SUBS15_LOG: what a reader after a match takes from an extension row (bench_record.py, Phase 3 of
  * docs/specs/2026-11-27-subs-15-plan.md). what 0: PlayerStats::record_match 0x7c0d70 at 0x7c11b0, a = the stats
  * entry, b = the row; 1: update_appearance_clauses_after_match 0x8c39f0 counts the player as played (0x8c3b5e);
- * 2: RulingBody::process_match 0x7e7ff0 passes the row (b) to the body's booking slot (0x7e82a1). Phase 4, what 3..
- * (READERS below, b = the row): the reader takes the player of the row. */
+ * 2: RulingBody::process_match 0x7e7ff0 passes the row (b) to the body's booking slot (0x7e82a1). Phases 4 and 8,
+ * what 3.. (READERS below, b = the row): the reader takes the player of the row. */
 static const char *const READERS[] = {
     "club records", "board", "fog of war", "competition totals", "month ratings", "national team", "team of the week",
-    "fine", "scout report", "club history"
+    "fine", "scout report", "club history", "competition stats", "reaction news"
 };
 
 void rt_bench_subs15_reader(uint32_t what, uint32_t row, uint32_t staff, uint32_t a, uint32_t b);

@@ -64,6 +64,10 @@ Phase 5 (end of file) makes the readers of the event log (+0x57) read a row of 2
 the club fixtures printout 0x7d69f0 names through 0x6db2d0), and maps the engine slot that the commentary passes
 (Match_Events::show_event_text 0x6d7b00, Match_Events::build_report_text 0x6d8d10) to the record row through the
 slot map that bench_record.c keeps with each filled or stored record.
+
+Phase 8 (end of file, found by the review) adds two more row walks after a match: Comp_Stats::record_match_result
+0x49f570 (skips unused substitutes, 0x4a0b5c) and match_day_post_player_reaction_news 0x6b79a0 (walks only the
+extension rows of players who came on).
 """
 
 PATCHES = {}
@@ -416,6 +420,42 @@ INSNS.update({
                _log("12u", _CH_ROW, "eax", "edi") + "ecx = R32(0xae23bcu);"),
 })
 PATCHES[0x7BD671] = (0x14, _rows(_CH, _CH_SIDE))                          # cmp dl, 0x14
+
+# ---- Phase 8 (docs/specs/2026-11-27-subs-15-plan.md): two more row walks after a match, found by the review.
+
+# Comp_Stats::record_match_result 0x49f570 (league and cup matches: Cup::process_fixture 0x51a150, League::add_result
+# 0x685d30; record [esp+0x464], side [esp+0x40] 0..1 from 0x49f656, its offset side*0x625 in [esp+0x48] from
+# 0x49f681..0x49f697, index [esp+0x14] from 0x4a0b13). The row is made from the index each pass (0x4a0b1b..0x4a0b32,
+# ebx; the staff 0x4a0b39); a row without staff or player is skipped (0x4a0b40, 0x4a0b4c), so is a substitute who
+# did not come on (0x4a0b55..0x4a0b60). The index is only compared with 10 and 11 (0x4a0b55, 0x4a0bed, 0x4a13ff), so
+# a row 20.. counts as a substitute's; the row's goals +0x21, cards +0x2c/+0x2d, rating +0x35 and more go to the
+# player's entry of the competition (0x4a0bf8..0x4a1443). 20 rows (`cmp eax, 0x14` 0x4a197a).
+_CS, _CS_SIDE, _CS_ROW = "R32(esp + 0x464u)", "R32(esp + 0x40u)", "R32(esp + 0x14u)"
+INSNS.update({
+    0x4A0B32: ("lea ebx, [eax + ecx + 0x190]",
+               f"ebx = {_CS_ROW} < 20u ? eax + ecx + 0x190u : "
+               f"{_call('rt_bench_record_row_at', ['ecx', _CS_SIDE, _CS_ROW])};"),
+    0x4A0B39: ("mov eax, dword ptr [eax + ecx + 0x190]", "eax = R32(ebx);"),
+    0x4A0B66: ("lea edx, [eax + eax*4]", _log("13u", _CS_ROW, "eax", "ebx") + "edx = eax + eax * 4u;"),
+})
+PATCHES[0x4A197A] = (0x14, _rows(_CS, _CS_SIDE))                          # cmp eax, 0x14
+
+# match_day_post_player_reaction_news 0x6b79a0 (cdecl from 0x6b5f00 at 0x6b61a9 and 0x6b61bd: the club [esp+0x214],
+# the other club [esp+0x218], the fixture [esp+0x21c], the record [esp+0x224] = match day entry +0x5f, 0x6b5fa0).
+# The side is the club's ([[esp+0x214]] against the record's home club +0, 0x6b7b82..0x6b7b89); ebp = row + 0x3e
+# (0x6b7b9d), index ebx. A row without staff, or whose +0x3e (engine player +0x01, a match count) is 0, is skipped
+# (0x6b7ba4..0x6b7bb4); the first player who passes the checks gets a story (0x6b7c93 or 0x6b7cbb, both return),
+# and 0x90cfc0 (random) runs at 0x6b7c49 for a player who reaches it. The loop does not test +0x32 itself, so it walks
+# only the extension rows of players who came on (rt_bench_record_rows_played): with 9 or fewer substitutions it
+# walks the 20 rows as before. 20 rows (`add ebp, 0x49` 0x6b7c7c, `cmp ebx, 0x14` 0x6b7c7f).
+_RN = "R32(esp + 0x224u)"
+_RN_SIDE = f"(R32(R32(esp + 0x214u)) != R32({_RN}) ? 1u : 0u)"
+INSNS.update({
+    0x6B7BBA: ("mov ecx, dword ptr [0xae23bc]",
+               _log("14u", "ebx", "eax", "ebp - 0x3eu") + "ecx = R32(0xae23bcu);"),
+    0x6B7C7C: ("add ebp, 0x49", f"ebp = {_step(_RN, 'ebp')};"),
+})
+PATCHES[0x6B7C7F] = (0x14, _call("rt_bench_record_rows_played", [_RN, _RN_SIDE]))   # cmp ebx, 0x14
 
 # ---- Phase 5 (docs/specs/2026-11-27-subs-15-plan.md): the readers of the event log (+0x57: 50 entries of side,
 # row, type, minute; docs/research/2026-11-27-more-than-9-substitutions.md, "Event readers"). fill_match_record
