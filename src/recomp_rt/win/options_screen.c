@@ -681,7 +681,7 @@ static void apply(const Row *r, int index, int value)
     const char *word = NULL;
     static const char *const counts[] = {"competition", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
                                          "10", "11", "12", "13", "14", "15"};
-    int choices = r->id == OPT_BENCH_SIZE ? 17 : 11;       /* a bench up to 15, substitutions up to 9 */
+    int choices = 17;                       /* a bench and substitutions up to 15 */
     if (r->kind == ROW_COUNT_CHOICE && value == 0)
         word = counts[(options_enum(r->id) + 1) % choices];
     if (r->kind == ROW_SWITCH && value < 2) word = switch_word[value];

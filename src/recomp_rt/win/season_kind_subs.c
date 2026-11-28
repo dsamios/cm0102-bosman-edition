@@ -12,6 +12,8 @@
  * - The match engine and the team screens read the nibbles: the squad is 11 plus the low nibble (for example
  *   0x459aa8, 0x474e49, 0x6d0f8c, 0x6db9ad, 0x8cf8cf), and CM3_MATCH_ENGINE::init_match 0x6b7fe6..0x6b8015 sets a
  *   nibble above 9 to 9. So a count up to 9 works wherever the original reads them (the Greek cup already names 7).
+ *   With the bench of 15 both nibbles are capped at the bench cap instead (bench_engine.py), so the player's
+ *   counts go up to 15 (override_fixture; substitutions allowed never above the named).
  *
  * The kind writes +0x49 and +0x4a of the competition at the start of the four functions, so the original's own
  * packing, including its fixed rounds, does the rest. It acts only in a season game (start year not 2001, or

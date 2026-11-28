@@ -1,7 +1,8 @@
 """Readers of the match record that walk into its extension rows (bench of 15; src/recomp_rt/win/bench_record.c).
 
 The record keeps 20 rows a side (0x625-byte team blocks at +0x11f and +0x744, rows of 0x49 bytes from +0x190 and
-+0x7b5). With more than 9 named substitutes the unused named substitutes past row 19 have extension rows that
++0x7b5). With more than 9 named substitutes the named substitutes past row 19 (with more than 9 substitutions,
+those who came on beyond the 9th first, row +0x32 their minute; then the unused ones) have extension rows that
 bench_record.c keeps for the record in memory. Each site below gives the original value while the record has no
 extension rows, so a game with 9 or fewer named substitutes, or with the layouts off, runs the original's code.
 

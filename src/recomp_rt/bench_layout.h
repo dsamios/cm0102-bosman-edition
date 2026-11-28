@@ -120,7 +120,7 @@ static inline uint32_t rt_bench_engine_loop_rows(void)
 /* A bench over 9 in the engine (win/bench_engine.c; docs/research/2026-11-26-bench-15-over-9-design.md).
  * Each returns its legacy argument (or the identity) while rt_bench_engine_loop_rows() is 20.
  * pick_team 0x6dbc50: the 20 row flags at [esp+0x90] (a 28-byte buffer above 20 rows; clear empties it).
- * make_substitutions 0x6e1090: list A at [esp+0x40] and list B at [esp+0x194] (28 dwords each above 20). */
+ * make_substitutions 0x6e1090: list A at [esp+0x40] and list B at [esp+0x194] (32 dwords each above 20). */
 uint32_t rt_bench_pick_flags(uint32_t legacy);
 void rt_bench_pick_flags_clear(void);
 uint32_t rt_bench_subs_list_a(uint32_t legacy);
@@ -131,7 +131,19 @@ uint32_t rt_bench_subs_list_b(uint32_t legacy);
  * stay). Both are the identity unless a slot of 20 and above of that side holds a player. */
 uint32_t rt_bench_record_slot(uint32_t engine, uint32_t side, uint32_t row);
 uint32_t rt_bench_record_row(uint32_t engine, uint32_t side, uint32_t slot);
+/* The row of an event's slot in the event log (record +0x57): rt_bench_record_row, or for a slot in the record's
+ * extension rows 20 + its index there (win/bench_record.c), else 0xff. */
+uint32_t rt_bench_record_event_row(uint32_t engine, uint32_t side, uint32_t slot);
 uint32_t rt_bench_record_row_at(uint32_t record, uint32_t side, uint32_t row);
+/* MATCH_MAN::bring_on 0x6cdd00: the address of entry esi = side*11 + count of the came-on list (engine +0x453a, 11
+ * a side); from the 12th substitute of a side on (engine layout only), in the old bank region (BENCH_CAME_ON_EXT). */
+enum { BENCH_CAME_ON = 0x453a, BENCH_CAME_ON_SIDE = 11, BENCH_CAME_ON_EXT = BENCH_PLAYER_BANK, BENCH_CAME_ON_MAX = 16 };
+uint32_t rt_bench_came_on_at(uint32_t engine, uint32_t side11, uint32_t index);
+/* Test switch RECOMP_SUBS15_FORCE=n (tests/smoke/subs15_run.py): the computer makes up to n substitutions at each
+ * call of make_substitutions 0x6e1090, for every club. 0 without the switch. */
+int rt_bench_subs15_force(void);
+/* From the wrap of 0x6e2000 (win/call_up_news.c): with the switch, the picks of a call from make_substitutions. */
+void rt_bench_subs15_force_picks(uint32_t esp_at_entry);
 uint32_t rt_bench_ratings_rows(uint32_t record);
 /* The C forms of find_nearest_outfield_player 0x6c30e0 (thiscall side, col, row, ignore_delay) and
  * update_offside_lines 0x6c3aa0 over the given rows of each side (the wraps use them above 20 rows). */

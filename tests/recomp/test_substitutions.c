@@ -30,14 +30,14 @@ int substitutions_self_test(void)
     const uint32_t setters[] = {0x48f2d0, 0x4124e0, 0x5bb100, 0x5ea3d0};
     const int rounds[] = {0, 10, 150};
     const char *values[] = {"competition", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-                            "10", "11", "12", "13", "14", "15"};   /* a bench up to 15, substitutions up to 9 */
+                            "10", "11", "12", "13", "14", "15"};   /* a bench and substitutions up to 15 */
     int checks = 0;
     for (unsigned f = 0; f < sizeof setters / sizeof *setters; f++) {
         for (unsigned r = 0; r < sizeof rounds / sizeof *rounds; r++) {
             options_set(OPT_SUBSTITUTIONS, "competition");
             options_set(OPT_BENCH_SIZE, "competition");
             uint32_t baseline = run(setters[f], comp, fixture, rounds[r]);
-            for (int used = 0; used < 11; used++) {
+            for (int used = 0; used < 17; used++) {
                 for (int bench = 0; bench < 17; bench++) {
                     if (options_set(OPT_SUBSTITUTIONS, values[used]) != 1 ||
                         options_set(OPT_BENCH_SIZE, values[bench]) != 1) return 1;
@@ -61,7 +61,7 @@ int substitutions_self_test(void)
     }
     /* Invalid values must leave a valid existing choice intact. */
     if (options_set(OPT_BENCH_SIZE, "16") != 0 || options_enum(OPT_BENCH_SIZE) != 16 ||
-        options_set(OPT_SUBSTITUTIONS, "10") != 0 ||
+        options_set(OPT_SUBSTITUTIONS, "16") != 0 ||
         options_set(OPT_SUBSTITUTIONS, "-1") != 0) return 1;
     options_set(OPT_SUBSTITUTIONS, "competition");
     options_set(OPT_BENCH_SIZE, "competition");
@@ -112,7 +112,7 @@ int substitutions_self_test(void)
         void rt_friendly_fixture_subs(uint32_t friendly, uint32_t fixture);
         wr32(g_mem, comp, 0x96ae7c);                  /* the vtable that Friendly::Friendly 0x5c1f80 stores (0x5c1fee) */
         options_set(OPT_MODERN_SUBSTITUTIONS, "off");
-        for (int used = 0; used < 11; used++)
+        for (int used = 0; used < 17; used++)
             for (int bench = 0; bench < 17; bench++) {
                 if (options_set(OPT_SUBSTITUTIONS, values[used]) != 1 ||
                     options_set(OPT_BENCH_SIZE, values[bench]) != 1) return 1;

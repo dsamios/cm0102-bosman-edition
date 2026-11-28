@@ -13,7 +13,9 @@
 #define SEASON_SUBS_MAX 9
 
 /* The largest bench a rule gives: SEASON_SUBS_MAX, or 15 in a game with the bench of 15 (main.c; the match engine
- * then holds 15 named substitutes, docs/specs/2026-11-26-bench-15-progress.md). Substitutes used stay at most 9. */
+ * then holds 15 named substitutes, docs/specs/2026-11-26-bench-15-progress.md). The rule's substitutes used stay at
+ * most 9; the player's option `substitutions` (season_kind_subs.c) allows up to the bench, and init_match then caps
+ * both nibbles at the bench cap (tools/recomp/bench_engine.py, 0x6b7feb and 0x6b800f). */
 extern int season_subs_bench_max;
 
 /* The first season of 5 substitutes (IFAB, 2020/21): an unknown count of a season from it on keeps no count of a

@@ -64,6 +64,7 @@ static uint32_t make_engine(void)
             memcpy(g_mem + p + 0x4d, &cond, 4);
             memcpy(g_mem + p + 0x51, &other, 4);
             wr8(g_mem, p + 0x19, s < 11 ? (uint8_t)s : s < NAMED ? 0xff : 0xfb);
+            if (s >= 11) wr8(g_mem, p + 0x1f, s == 13 || s == 22 ? (uint8_t)(40 + s) : 0xff);   /* minute came on */
             wr32(g_mem, p + 0x69, 0);
             wr32(g_mem, p + 0x6d, 0);
             if (s >= NAMED) continue;

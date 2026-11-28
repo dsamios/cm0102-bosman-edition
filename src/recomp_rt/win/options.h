@@ -38,7 +38,7 @@ typedef enum {
     OPT_ONLINE_PLAY,           /* switch, on: online games in the game list and a host in the lobby (net_lobby.c) */
     OPT_GAME_PASSWORD,         /* text, empty: the password of a network game that this computer hosts (net_lobby.c) */
     OPT_SQUAD_NUMBERS_99,      /* switch, off: squad numbers up to 99 (squad_numbers.c) */
-    OPT_SUBSTITUTIONS,        /* enum: competition (default), 0 to 9 */
+    OPT_SUBSTITUTIONS,        /* enum: competition (default), 0 to 15; at most the bench size */
     OPT_BENCH_SIZE,           /* enum: competition (default), 0 to 15; above 9 the bench of 15 (main.c) */
     OPT_MODERN_SUBSTITUTIONS, /* switch: off; per-competition 2026/27 counts in any start season */
     OPT_COUNT

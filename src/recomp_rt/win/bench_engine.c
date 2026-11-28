@@ -22,9 +22,8 @@
 
 enum {
     ROW_FLAGS = BENCH_ENGINE_ROWS,          /* bytes */
-    LIST_DWORDS = BENCH_ENGINE_ROWS,
+    LIST_DWORDS = 32,                       /* k + unused named: at most 11 + 15 (k <= the 11 on the pitch) */
     EMPTY_SLOT = BENCH_ENGINE_ROWS - 1,     /* slot 27: never placed, cleared by the constructor */
-    CAME_ON = 0x453a,                       /* 11 match player pointers a side */
     CAME_ON_COUNT = 0x4592,                 /* a byte a side */
     EVENTS = 0x8f7a,
     DISTANCES = 0xa15e44,
@@ -111,13 +110,28 @@ uint32_t rt_bench_subs_list_b(uint32_t legacy)
 
 /* ---- fill_match_record 0x729ff0: which slot each of the 20 record rows shows ---- */
 
+uint32_t rt_bench_came_on_at(uint32_t engine, uint32_t side11, uint32_t index)
+{
+    uint32_t count = index - side11, side = side11 / BENCH_CAME_ON_SIDE;
+    if (count < BENCH_CAME_ON_SIDE || !rt_bench_engine_probe || side > 1)
+        return engine + BENCH_CAME_ON + index * 4u;
+    if (count >= BENCH_CAME_ON_MAX) count = BENCH_CAME_ON_MAX - 1;     /* never: at most 15 come on */
+    return engine + BENCH_CAME_ON_EXT + (side * BENCH_CAME_ON_MAX + count) * 4u;
+}
+
+/* A substitute who came on: on the pitch now, or with a minute he came on (+0x1f, 0xff from the match player setup
+ * 0x6eaea0 at 0x6eb0aa until make_substitutions 0x6e152b or the tactics screen 0x8ac479 writes it; the record keeps
+ * it at row +0x32), or in the came-on list (its count byte reads 0 again for players who came on and went off, seen
+ * 2026-11-28 with tests/smoke/subs15_run.py, so the list alone misses them). */
 static int came_on(uint32_t engine, uint32_t side, uint32_t player)
 {
     if ((int8_t)rd8(g_mem, player + 0x19) >= 0) return 1;        /* on the pitch now */
+    if ((int8_t)rd8(g_mem, player + 0x1f) >= 0) return 1;
     int count = (int8_t)rd8(g_mem, engine + CAME_ON_COUNT + side);
-    if (count > 11) count = 11;
+    if (count > BENCH_CAME_ON_MAX) count = BENCH_CAME_ON_MAX;
     for (int k = 0; k < count; k++)
-        if (rd32(g_mem, engine + CAME_ON + (side * 11 + (uint32_t)k) * 4) == player) return 1;
+        if (rd32(g_mem, rt_bench_came_on_at(engine, side * BENCH_CAME_ON_SIDE, side * BENCH_CAME_ON_SIDE + (uint32_t)k))
+            == player) return 1;
     return 0;
 }
 
@@ -144,11 +158,15 @@ static int record_order(uint32_t engine, uint32_t side, uint8_t order[BENCH_LEGA
     uint8_t used[BENCH_ENGINE_ROWS] = {0};
     uint32_t n = 0;
     for (uint32_t s = 0; s < 11; s++) order[n++] = (uint8_t)s, used[s] = 1;
-    for (int pass = 0; pass < 3; pass++)
+    /* Passes: came on with a logged event, came on, named with an event, the rest. With more than 9 who came on, those
+     * with events keep a row of 20 rows, so older builds and unpatched readers of the log name them (Phase 1 of
+     * docs/specs/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). */
+    for (int pass = 0; pass < 4; pass++)
         for (uint32_t s = 11; s < rows && n < BENCH_LEGACY_PLAYERS; s++) {
             uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
             if (used[s] || !rd32(g_mem, p + 0x69)) continue;
-            int take = pass == 0 ? came_on(engine, side, p) : pass == 1 ? has_event(engine, side, s) : 1;
+            int take = pass == 0 ? came_on(engine, side, p) && has_event(engine, side, s)
+                     : pass == 1 ? came_on(engine, side, p) : pass == 2 ? has_event(engine, side, s) : 1;
             if (take) order[n++] = (uint8_t)s, used[s] = 1;
         }
     while (n < BENCH_LEGACY_PLAYERS) order[n++] = EMPTY_SLOT;
@@ -171,9 +189,22 @@ uint32_t rt_bench_record_row(uint32_t engine, uint32_t side, uint32_t slot)
     return 0xff;
 }
 
-/* The named slots of a side that have no row in the 20-row record (win/bench_record.c stores them in the
- * record's extension rows), in slot order: at most 6, 0 when the side shows its slots as they are. */
 uint32_t rt_bench_record_overflow(uint32_t engine, uint32_t side, uint8_t slots[BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS]);
+
+uint32_t rt_bench_record_event_row(uint32_t engine, uint32_t side, uint32_t slot)
+{
+    uint32_t row = rt_bench_record_row(engine, side, slot);
+    if (row != 0xff || slot >= BENCH_ENGINE_ROWS) return row;
+    uint8_t slots[BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS];
+    uint32_t n = rt_bench_record_overflow(engine, side, slots);
+    for (uint32_t k = 0; k < n; k++)
+        if (slots[k] == slot) return BENCH_LEGACY_PLAYERS + k;
+    return 0xff;
+}
+
+/* The named slots of a side that have no row in the 20-row record (win/bench_record.c stores them in the
+ * record's extension rows): the substitutes who came on (more than 9 came on), then the unused ones, each in slot
+ * order; at most 6, 0 when the side shows its slots as they are. */
 uint32_t rt_bench_record_overflow(uint32_t engine, uint32_t side, uint8_t slots[BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS])
 {
     uint8_t order[BENCH_LEGACY_PLAYERS], shown[BENCH_ENGINE_ROWS] = {0};
@@ -181,9 +212,11 @@ uint32_t rt_bench_record_overflow(uint32_t engine, uint32_t side, uint8_t slots[
     for (uint32_t row = 0; row < BENCH_LEGACY_PLAYERS; row++)
         if (order[row] < BENCH_ENGINE_ROWS) shown[order[row]] = 1;
     uint32_t n = 0, rows = rt_bench_rows_for_engine(engine);
-    for (uint32_t s = 11; s < rows && n < BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS; s++)
-        if (!shown[s] && rd32(g_mem, rt_bench_match_player(engine, (int32_t)side, (int32_t)s) + 0x69))
-            slots[n++] = (uint8_t)s;
+    for (int pass = 0; pass < 2; pass++)
+        for (uint32_t s = 11; s < rows && n < BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS; s++) {
+            uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
+            if (!shown[s] && rd32(g_mem, p + 0x69) && came_on(engine, side, p) == (pass == 0)) slots[n++] = (uint8_t)s;
+        }
     return n;
 }
 
@@ -282,4 +315,64 @@ RT_WRAP(006c3aa0, update_offside_lines)
     }
     rt_bench_offside_lines(cpu.ecx, rows);
     rt_ret_cdecl(cpu.eax);
+}
+
+/* ---- test switch RECOMP_SUBS15_FORCE=n (tests/smoke/subs15_run.py) ---- */
+
+int rt_bench_subs15_force(void)
+{
+    static int n = -1;
+    if (n < 0) {
+        const char *v = getenv("RECOMP_SUBS15_FORCE");
+        n = v ? atoi(v) : 0;
+        if (n < 0) n = 0;
+    }
+    return n;
+}
+
+#define FORCE_FROM_SUBS 0x006e141au     /* the return address of the call of 0x6e2000 in make_substitutions */
+
+/* make_substitutions 0x6e1090 calls match_man_assign_players_to_positions 0x6e2000 at 0x6e1415 with 15 arguments
+ * (0x6e13e2..0x6e1414, `add esp, 0x3c` at 0x6e141a): list B (arg 0, the staff of list A: the k candidates on the pitch
+ * first, then the unused named substitutes) and the picks (arg 5, [esp+0x1e4] of the caller, 20 dwords). Its frame
+ * (esp at entry + 0x40): k at [+0x14] (0x6e1129), the entries of list B at [+0x1c] (0x6e1241). Then 0x6e1428..
+ * 0x6e168b: a player of list B whose staff is pick i takes the place of candidate i ([+0x2c + i], 0x6e15b6); a
+ * bench player there comes on (0x6e14f6..0x6e150c); a player on the pitch who is no pick goes off (0x6e15c5).
+ * The switch puts unused substitutes into up to n picks (not the goalkeeper's place, +0x2c = 0) and every other
+ * candidate's own staff into his pick, so he stays. */
+void rt_bench_subs15_force_picks(uint32_t at)
+{
+    int n = rt_bench_subs15_force();
+    if (!n || rd32(g_mem, at) != FORCE_FROM_SUBS) return;
+    uint32_t frame = at + 0x40u, list_b = rd32(g_mem, at + 4u), picks = rd32(g_mem, at + 4u + 5u * 4u);
+    uint32_t k = rd8(g_mem, frame + 0x14u), count = rd8(g_mem, frame + 0x1cu);
+    if (k > 20 || count > LIST_DWORDS || count < k) return;
+    uint32_t next = k, made = 0;
+    for (uint32_t i = 0; i < k; i++) {
+        uint32_t own = rd32(g_mem, list_b + i * 4u);
+        if (made < (uint32_t)n && next < count && rd8(g_mem, frame + 0x2cu + i) != 0) {
+            wr32(g_mem, picks + i * 4u, rd32(g_mem, list_b + next * 4u));
+            next++, made++;
+        } else {
+            wr32(g_mem, picks + i * 4u, own);
+        }
+    }
+    static int log = -1;
+    if (log < 0) log = getenv("RECOMP_SUBS15_LOG") != NULL;
+    if (log)
+        fprintf(stderr, "recomp: subs15: force: k %u, list %u, brought on %u\n", k, count, made);
+}
+
+/* The record rows of the substitutes of a side who came on (slots 11.. of the bench), in slot order: a row of the 20,
+ * or 20 + the index of the extension row (rt_bench_record_event_row). For the log of tests/smoke/subs15_run.py. */
+uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS]);
+uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS])
+{
+    uint32_t n = 0, all = rt_bench_rows_for_engine(engine);
+    for (uint32_t s = 11; s < all && side < 2; s++) {
+        uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
+        if (rd32(g_mem, p + 0x69) && came_on(engine, side, p))
+            rows[n++] = (uint8_t)rt_bench_record_event_row(engine, side, s);
+    }
+    return n;
 }

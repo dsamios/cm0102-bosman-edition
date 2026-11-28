@@ -3,7 +3,8 @@
  * its format: two team blocks of 0x625 bytes at +0x11f and +0x744, each a 0x71-byte header and 20 rows of
  * 0x49 bytes (0x453be0, 0x453c30 `push 0x14` at 0x453c3d). fill_match_record 0x729ff0 shows 20 of the 26 engine
  * slots (bench_engine.c, rt_bench_record_slot): the starters, the substitutes who came on, then unused named
- * substitutes. The unused named substitutes past row 19 (at most 6 a side) get extension rows here, in the
+ * substitutes. The named substitutes past row 19 (at most 6 a side: with more than 9 substitutions the
+ * substitutes who came on beyond the 9th first, then the unused ones) get extension rows here, in the
  * same 0x49-byte form, in a block of the zone that the patched readers (tools/recomp/bench_record.py) walk
  * into after row 19. Nothing here runs while no record has extension rows: a game with the layouts off or
  * with 9 or fewer named substitutes plays, shows and saves as before.
@@ -91,6 +92,13 @@ static int log_on(void)
 {
     static int on = -1;
     if (on < 0) on = getenv("RECOMP_BENCH_RECORD_LOG") != NULL;
+    return on;
+}
+
+static int subs15_log_on(void)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("RECOMP_SUBS15_LOG") != NULL;
     return on;
 }
 
@@ -437,6 +445,19 @@ void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
         return;
     }
     if (check_on()) check_rows(engine, record);
+    if (subs15_log_on()) {
+        /* tests/smoke/subs15_run.py: the rows of the players who came on (20.. are extension rows). */
+        uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS]);
+        for (uint32_t side = 0; side < 2; side++) {
+            uint8_t on[BENCH_ENGINE_ROWS];
+            uint32_t count = rt_bench_came_on_rows(engine, side, on);
+            char text[3 * BENCH_ENGINE_ROWS + 1] = "", *at = text;
+            for (uint32_t k = 0; k < count; k++) at += sprintf(at, " %u", on[k]);
+            uint32_t fixture = rd32(g_mem, engine + 0x4792);
+            fprintf(stderr, "recomp: subs15: record %08x fixture word %04x side %u: %u came on, rows%s\n", record,
+                    fixture ? rd16(g_mem, fixture + 0x4d) : 0u, side, count, text);
+        }
+    }
     uint8_t n[2] = {0, 0}, rows[2][EXTRA][ROW];
     memset(rows, 0, sizeof rows);
     for (uint32_t side = 0; side < 2 && !rt_unwinding; side++) {

@@ -523,6 +523,35 @@ PATCHES.update({
     0x6B7FF9: (0xfff9, '(rt_bench_engine_loop_rows() > 20u ? 0xfff0u : 0xfff9u)'),  # and ecx, 0xfff9
     0x6B7FFF: (9, '(rt_bench_engine_loop_rows() - 11u)'),                           # or ecx, 9
 })
+# The substitutions allowed (+0x4d bits 4..7, read 0x6b8006..0x6b802a) are cut to the same cap (up to 15 substitutes
+# can come on, docs/specs/2026-11-27-subs-15-plan.md, Phase 2). `and ecx, 0xff9f` then `or cl, 0x90` makes the nibble
+# 9; for the cap it is cleared (0xff0f) and set. With 20 rows (layouts off, or a bench of 9) the original's values.
+PATCHES.update({
+    0x6B800F: (0x90, '((rt_bench_engine_loop_rows() - 11u) << 4)'),                    # cmp edx, 0x90
+    0x6B8021: (0xff9f, '(rt_bench_engine_loop_rows() > 20u ? 0xff0fu : 0xff9fu)'),     # and ecx, 0xff9f
+    0x6B8027: (0x90, '((rt_bench_engine_loop_rows() - 11u) << 4)'),                    # or cl, 0x90
+})
+
+# The substitutes who came on: MATCH_MAN::bring_on 0x6cdd00 (thiscall engine, match player; from make_substitutions
+# 0x6e150c and the tactics screen 0x8ac45a) stores the player at engine +0x453a + (side*11 + count)*4 (0x6cdd18..
+# 0x6cdd29, edx = side*11, esi = edx + count) and his index in player +0x28 (0x6cdd3e), count byte +0x4592 + side.
+# Nothing in the original reads the list (only 0x6cdd29 uses +0x453a); bench_engine.c came_on does. 11 a side: from the
+# 12th substitute on, rt_bench_came_on_at puts the entry in the old bank region (unused with the engine layout on).
+INSNS[0x6CDD29] = ("mov dword ptr [ecx + esi*4 + 0x453a], eax", "W32(rt_bench_came_on_at(ecx, edx, esi), eax);")
+
+# The tactics screen in a match: a drag from the bench is allowed while the side's substitutions left (engine side
+# +0x17 = engine +0x9049 + side*0xd0) minus the queued count (+0x4a1f) is above 0 (0x89cdf5..0x89ce09). The queues
+# off +0x4a0d, on +0x4a16 and the count are 9 bytes each, and queue_substitution 0x8ac100 appends without a bound
+# (0x8ac188..0x8ac1a8). So at most 9 are queued in one visit to the screen: al = 0 when 9 are queued (more come in a
+# later visit). With 9 or fewer left the original's result.
+INSNS[0x89CE05] = ("sub al, dl", "eax = (eax & 0xffffff00u) | ((edx & 0xffu) >= 9u ? 0u : (uint8_t)(eax - edx));")
+
+# Test switch RECOMP_SUBS15_FORCE=n (tests/smoke/subs15_run.py; not a player setting): the computer makes up to n
+# substitutions at each call of make_substitutions, for the human's club too. The callers 0x6d0e3f and 0x6d1647 skip a
+# human's club (0x53b900 at 0x6d0e03 and 0x6d1611, result tested at 0x6d0e0b and 0x6d1619); with the switch the
+# result reads 0. The picks are changed in the wrap of 0x6e2000 (call_up_news.c -> rt_bench_subs15_force_picks).
+INSNS[0x6D0E08] = ("add esp, 4", "esp += 4; if (rt_bench_subs15_force()) eax = 0;")
+INSNS[0x6D1616] = ("add esp, 4", "esp += 4; if (rt_bench_subs15_force()) eax = 0;")
 
 # pick_team 0x6dbc50 (frame 0x73c): 20 row flags at [esp+0x90] (cleared as five dwords 0x6dbd6f..0x6dbd9c,
 # written at 0x6dcd10 for slot < 11 + named, read at 0x6dd08d, walked from 0x6dd643 for 11 + named rows);
@@ -581,7 +610,7 @@ for _at, _reg in ((0x72A2E6, "cl"), (0x72A30F, "cl"), (0x72A338, "cl"), (0x72A36
     _full = "e" + _reg[0] + "x"
     INSNS[_at] = (f"mov {_reg}, byte ptr [eax + 5]",
                   f"{_full} = ({_full} & 0xffffff00u) | "
-                  f"rt_bench_record_row({_ENGINE}, R8(eax + 6u) != 0, R8(eax + 5u));")
+                  f"rt_bench_record_event_row({_ENGINE}, R8(eax + 6u) != 0, R8(eax + 5u));")
 
 # 6. The unrolled 20-row walks find_nearest_outfield_player 0x6c30e0 and update_offside_lines 0x6c3aa0 are
 # RT_WRAPs in bench_engine.c (a C loop over the rows in play while the bench is over 9).

@@ -239,6 +239,7 @@ static int check_record_rows(void)
         for (uint32_t s = 0; s < 28; s++) {
             uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
             wr8(g_mem, p + 0x19, s < 11 ? (uint8_t)s : 0xfb);
+            wr8(g_mem, p + 0x1f, 0xff);                 /* no minute came on (0x6eb0aa) */
             wr32(g_mem, p + 0x69, 0);
         }
     for (uint32_t s = 0; s < 26; s++) {        /* side 0: a full bench of 15 */
@@ -248,7 +249,7 @@ static int check_record_rows(void)
     }
     wr8(g_mem, rt_bench_match_player(engine, 0, 22) + 0x19, 4);                   /* came on, on the pitch */
     wr8(g_mem, rt_bench_match_player(engine, 0, 13) + 0x19, 0xfe);                /* came on, then off */
-    wr32(g_mem, engine + 0x453a, rt_bench_match_player(engine, 0, 13));
+    wr32(g_mem, engine + 0x453a, rt_bench_match_player(engine, 0, 13));           /* (in the list, no minute) */
     wr8(g_mem, engine + 0x4592, 1);
     wr32(g_mem, engine + 0x8f7a, events);                                         /* slot 24 has an event */
     wr16(g_mem, events + 6, 2);
@@ -273,6 +274,59 @@ static int check_record_rows(void)
     return 0;
 }
 
+/* More than 9 came on (docs/specs/2026-11-27-subs-15-plan.md, Phase 2): those with an event first, then the others
+ * who came on; past row 19 the extension rows hold the rest who came on, then the unused ones, and an event of one of
+ * them gets row 20 + its index there. The came-on list has 11 entries a side; later ones go to the old bank region. */
+static int check_many_came_on(void)
+{
+    uint32_t engine = new_engine(), events = win_static_alloc(0x720 + 14 * 4);
+    for (uint32_t side = 0; side < 2; side++)
+        for (uint32_t s = 0; s < 28; s++) {
+            uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
+            wr8(g_mem, p + 0x19, s < 11 ? (uint8_t)s : 0xfb);
+            wr8(g_mem, p + 0x1f, 0xff);
+            wr32(g_mem, p + 0x69, side == 0 && s < 26 ? 0x2000 + s : 0);
+        }
+    for (uint32_t s = 11; s < 26; s++) {                   /* side 0: 11..16 came on and went off, 17..22 on the pitch */
+        uint32_t p = rt_bench_match_player(engine, 0, (int32_t)s);
+        wr8(g_mem, p + 0x19, s <= 16 ? 0xfc : s <= 22 ? (uint8_t)(s - 16) : 0xff);
+        wr8(g_mem, p + 0x1f, s <= 22 ? (uint8_t)(40 + s) : 0xff);
+    }
+    wr32(g_mem, engine + 0x8f7a, events);                  /* events: slot 21 (came on) and slot 24 (unused) */
+    wr16(g_mem, events + 6, 2);
+    wr8(g_mem, events + 0x720 + 5, 21), wr8(g_mem, events + 0x720 + 6, 0);
+    wr8(g_mem, events + 0x720 + 14 + 5, 24), wr8(g_mem, events + 0x720 + 14 + 6, 0);
+    static const uint8_t order[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 21, 11, 12, 13, 14, 15, 16, 17, 18};
+    int failed = expect_order(engine, 0, order, "12 came on", 0);
+    static const uint8_t extension[][2] = {{19, 20}, {20, 21}, {22, 22}, {23, 23}, {24, 24}, {25, 25}};
+    for (size_t k = 0; k < sizeof extension / sizeof *extension && !failed; k++)
+        if (rt_bench_record_event_row(engine, 0, extension[k][0]) != extension[k][1]) {
+            fprintf(stderr, "FAIL: bench engine 15: event row of slot %u is %u, expected %u\n", extension[k][0],
+                    rt_bench_record_event_row(engine, 0, extension[k][0]), extension[k][1]);
+            failed = 1;
+        }
+    if (!failed && (rt_bench_record_event_row(engine, 0, 21) != 11 || rt_bench_record_event_row(engine, 0, 3) != 3 ||
+                    rt_bench_record_event_row(engine, 0, 27) != 0xff || rt_bench_record_event_row(engine, 1, 5) != 5))
+        failed = fail("event rows of rows 0..19 must be those of rt_bench_record_row");
+    uint8_t on[28];
+    uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[28]);
+    if (!failed && rt_bench_came_on_rows(engine, 0, on) != 12) failed = fail("12 came on in side 0");
+    /* The came-on list: entries 0..10 of a side at +0x453a + (side*11 + k)*4, from the 12th in the old bank region. */
+    if (!failed && (rt_bench_came_on_at(engine, 11, 11 + 10) != engine + 0x453a + 21 * 4 ||
+                    rt_bench_came_on_at(engine, 0, 11) != engine + 0x4796 + 11 * 4 ||
+                    rt_bench_came_on_at(engine, 11, 11 + 14) != engine + 0x4796 + (16 + 14) * 4))
+        failed = fail("came-on list entries");
+    rt_bench_engine_probe = 0;
+    if (!failed && rt_bench_came_on_at(engine, 11, 11 + 11) != engine + 0x453a + 22 * 4)
+        failed = fail("came-on list with the layout off");
+    rt_bench_engine_probe = 1;
+    rt_free(engine);
+    if (failed) return 1;
+    printf("ok: 12 came on: rows 11..19 for those with events first, extension rows 20.. with event rows 20 + index; "
+           "came-on list past 11 a side\n");
+    return 0;
+}
+
 static int check_buffers(void)
 {
     int cap = rt_bench_bench_cap;
@@ -288,7 +342,7 @@ static int check_buffers(void)
     if (!legacy || f == 0x1230 || a == 0x1240 || b == 0x1250 || a == b || !cleared ||
         (a < b ? b - a : a - b) < 28 * 4)
         return fail("pick_team / make_substitutions buffers");
-    printf("ok: pick_team and make_substitutions use their stack arrays with a bench of 9 and 28-entry buffers above\n");
+    printf("ok: pick_team and make_substitutions use their stack arrays with a bench of 9 and 32-entry buffers above\n");
     return 0;
 }
 
@@ -300,7 +354,7 @@ int bench_engine15_self_test(void)
     rt_bench_engine_probe = 1;
     if (!failed) failed = check_twenty("engine layout, cap 9");
     rt_bench_bench_cap = 15;
-    if (!failed) failed = check_twenty_six() || check_record_rows() || check_buffers();
+    if (!failed) failed = check_twenty_six() || check_record_rows() || check_many_came_on() || check_buffers();
     rt_bench_engine_probe = e, rt_bench_bench_cap = cap;
     if (failed) return 1;
     printf("bench engine 15: PASS\n");

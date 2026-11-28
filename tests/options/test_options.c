@@ -348,7 +348,8 @@ int main(void)
             CHECK(options_set(oid, "folder:Mixed Case") == 1 && options_enum(oid) == DATABASE_CUSTOM);
         } else if (oid == OPT_SUBSTITUTIONS) {
             CHECK(options_set(oid, "5") == 1 && options_enum(oid) == 6);
-            CHECK(options_set(oid, "12") == 0 && options_enum(oid) == 6);   /* the fixture holds at most 9 used */
+            CHECK(options_set(oid, "15") == 1 && options_enum(oid) == 16);  /* up to 15, limited by the bench */
+            CHECK(options_set(oid, "16") == 0 && options_enum(oid) == 16);
         } else if (oid == OPT_BENCH_SIZE) {
             CHECK(options_set(oid, "5") == 1 && options_enum(oid) == 6);
             CHECK(options_set(oid, "15") == 1 && options_enum(oid) == 16);  /* the bench of 15 */
