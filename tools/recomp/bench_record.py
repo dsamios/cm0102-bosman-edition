@@ -54,8 +54,8 @@ MANAGER_MANAGER::update_board_after_match 0x695240 (0x6954ac), Comp_Stats::accum
 (0x4a26c2), Club_Records::update_records_for_match 0x444930 (0x445e37), MONTH_RATINGS::record_match_ratings
 0x767ee0 (0x767f07), NationalTeams::record_international_result 0x76b600 (0x76b6a5, 0x76b767, 0x76b864, 0x76ba2b),
 nation_awards_build_team_of_the_week 0x769c70 (0x769f55), the report pass of PLAYER_SEARCH::scout_match 0x7b5be0
-(0x7b5fa1) and player_search_record_scouted_club_match 0x7bd310 (0x7bd41a); and Fine::is_fine_justified 0x5a69b0,
-which walks only the extension rows of players who came on. Read and left at 20 rows:
+(0x7b5fa1) and player_search_record_scouted_club_match 0x7bd310 (0x7bd41a); and Fine::is_fine_justified 0x5a69b0
+(three walks, one by reason), which walks only the extension rows of players who came on. Read and left at 20 rows:
 YEAR_RATINGS::record_match_ratings 0x9315d0 takes rows 0..10 only (0x931625), get_player_match_rating_verdict
 0x6ab670 finds the player in rows 0..10 only (0x6ab719, 0x6ab720).
 
@@ -396,6 +396,21 @@ INSNS.update({
     0x5A6DDD: ("add ecx, 0x49", f"ecx = {_step(_FN, 'ecx')};"),
 })
 PATCHES[0x5A6DE0] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_SIDE]))   # cmp esi, 0x14
+# Two more walks of the same record for the reasons Dismissal in prior match (jump table 0x5a7388: 0x5a6e49; record
+# read at 0x5a6f3e, rows 0x5a6f80..0x5a6fd8) and Violent Behaviour (0x5a702f; 0x5a7100, rows 0x5a7137..0x5a7164):
+# eax = row + 0x2e, index edx, the player's row (staff at row + 0, 0x5a6f80 and 0x5a7137) decides by +0x2c..+0x2f.
+# The side as above, from the player argument [esp+0xe30] (0x5a6a01): the dismissal walk overwrites bl (0x5a6f72).
+_FN_ARG_SIDE = "(R32(esp + 0xa4u) == R32(R32(R32(esp + 0xe30u) + 0x39u)) ? 0u : 1u)"
+INSNS.update({
+    0x5A6F85: ("mov cl, byte ptr [eax]",
+               _log("fine", "edx", "esi", "eax - 0x2eu") + "ecx = (ecx & 0xffffff00u) | R8(eax);"),
+    0x5A6FD2: ("add eax, 0x49", f"eax = {_step(_FN, 'eax')};"),
+    0x5A713C: ("mov cl, byte ptr [eax]",
+               _log("fine", "edx", "ebx", "eax - 0x2eu") + "ecx = (ecx & 0xffffff00u) | R8(eax);"),
+    0x5A715E: ("add eax, 0x49", f"eax = {_step(_FN, 'eax')};"),
+})
+PATCHES[0x5A6FD5] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_ARG_SIDE]))   # cmp edx, 0x14
+PATCHES[0x5A7161] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_ARG_SIDE]))   # cmp edx, 0x14
 
 # PLAYER_SEARCH::scout_match 0x7b5be0, the report pass 0x7b5f8e..0x7b61ea (record [esp+0x324], side byte
 # [esp+0x34], edi = row + 0x30 from 0x7b5f8a, index [esp+0x18]): a substitute who did not come on is skipped

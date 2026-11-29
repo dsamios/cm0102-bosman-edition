@@ -146,7 +146,10 @@ used. Found by reading; confirm with the Phase 2 harness (12 named, a substitute
 They walk 20 rows of a stored record, so a substitute in an extension row who came on is not found:
 `get_player_match_rating_verdict` 0x6ab670 (0x6ab6f6..0x6ab740, `cmp ecx, 0x14` 0x6ab729),
 `nation_awards_build_team_of_the_week` 0x769c70 (0x769f16..0x76a060, `cmp bl, 0x14` 0x76a051; it skips rows above
-10 with +0x32 = 0xff), `Fine::is_fine_justified` 0x5a69b0 (0x5a6d3b..0x5a6de0, `cmp esi, 0x14`).
+10 with +0x32 = 0xff), `Fine::is_fine_justified` 0x5a69b0, one walk by reason (jump table 0x5a7388):
+Unprofessional Behaviour (0x5a6d3b..0x5a6de0, `cmp esi, 0x14`), Dismissal in prior match (0x5a6f43..0x5a6fd8,
+`cmp edx, 0x14` 0x5a6fd5) and Violent Behaviour (0x5a7105..0x5a7164, `cmp edx, 0x14` 0x5a7161); Poor performance
+reads no record (0x5a71d4).
 
 Phase 4 (read again): `get_player_match_rating_verdict` 0x6ab670 matches the player only in rows 0..10 (0x6ab719,
 0x6ab720 both take the row only below 11), so a substitute is never found there, in any row; it needs no change. The
