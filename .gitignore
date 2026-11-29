@@ -19,3 +19,7 @@ build-*/
 
 # Claude workflow files (skills, hooks, settings) live outside the repo.
 .claude/
+
+# Game files kept in the working tree for local runs (not part of the source).
+/CM0102.iso
+/cm0102_3968.exe
