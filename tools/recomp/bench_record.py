@@ -206,11 +206,11 @@ PATCHES[0x723756] = (0x2DA, "(R32(esp + 0x28u) >= 0xc4au ? 0xffffffffu : 0x2dau)
 
 # ---- With more than 9 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phase 3): players who came on are in
 # extension rows too, so these readers after a match walk them. RECOMP_SUBS15_LOG prints what each reader takes from
-# an extension row (rt_bench_subs15_reader, bench_record.c); the calls run only for rows 20.., which exist only with
-# extension rows.
+# an extension row (rt_bench_subs15_stats, _clauses, _discipline and _reader, bench_record.c); the calls run only
+# for rows 20.., which exist only with extension rows.
 
-def _reader(what, row, staff, a, b):
-    return _call("rt_bench_subs15_reader", [what, row, staff, a, b], ret="void") + ";"
+def _log_call(name, args, params=None):
+    return _call(name, args, ret="void", params=params) + ";"
 
 
 # PlayerStats::record_match 0x7c0d70 (ebp frame, record [ebp+0xc], side [esp+0x20] 0..1 (0x7c0e4a, 0x7c1333)). The
@@ -224,7 +224,7 @@ _PS = "R32(ebp + 0xcu)"
 INSNS.update({
     0x7C11B0: ("add word ptr [eax + 0xe], dx",
                "W16(eax + 0xeu, R16(eax + 0xeu) + edx); if (R32(esp + 0x18u) >= 20u) "
-               + _reader("0u", "R32(esp + 0x18u)", "R32(esi)", "eax", "esi")),
+               + _log_call("rt_bench_subs15_stats", ["R32(esp + 0x18u)", "R32(esi)", "eax", "esi"])),
     0x7C131F: ("add esi, 0x49", f"esi = {_step(_PS, 'esi')};"),
 })
 PATCHES[0x7C1322] = (0x14, _rows(_PS, "R32(esp + 0x20u)"))                  # cmp edx, 0x14
@@ -239,7 +239,7 @@ INSNS.update({
     0x8C3B2E: ("add ecx, eax",
                f"ecx = {_AC_ROW} < 20u ? ecx + eax : ecx + {_off('ecx', _AC_SIDE, _AC_ROW)};"),
     0x8C3B5E: ("mov ecx, dword ptr [0xae23bc]",
-               f"if ({_AC_ROW} >= 20u) " + _reader("1u", _AC_ROW, "eax", "0u", "0u")
+               f"if ({_AC_ROW} >= 20u) " + _log_call("rt_bench_subs15_clauses", [_AC_ROW, "eax"])
                + " ecx = R32(0xae23bcu);"),
 })
 PATCHES[0x8C3CD9] = (0x14, _rows("R32(esp + 0x1e0u)", _AC_SIDE))           # cmp dl, 0x14
@@ -255,7 +255,7 @@ _RB = "R32(esp + 0x28u)"
 INSNS.update({
     0x7E82A1: ("mov eax, dword ptr [esp + 0x24]",
                "if ((uint32_t)R8(esp + 0x34u) >= 20u) "
-               + _reader("2u", "(uint32_t)R8(esp + 0x34u)", "R32(ebp)", "0u", "ebp")
+               + _log_call("rt_bench_subs15_discipline", ["(uint32_t)R8(esp + 0x34u)", "R32(ebp)", "ebp"])
                + " eax = R32(esp + 0x24u);"),
     0x7E82B2: ("add edi, 0x49", f"edi = {_step(_RB, 'edi')};"),
 })
@@ -274,10 +274,12 @@ INSNS[0x4CA9B7] = ("mov eax, dword ptr [esp + 0x40]",
 # ---- Phase 4 (docs/specs/2026-11-27-subs-15-plan.md): more readers after a match walk the extension rows. Each
 # skips a substitute who did not come on (or, Fine, walks only up to the last extension row of one who did), so
 # with 9 or fewer substitutions they read what they read before. RECOMP_SUBS15_LOG: one line a player taken from an
-# extension row (rt_bench_subs15_reader what 3.., b = the row).
+# extension row (rt_bench_subs15_reader: the reader's name, the row index, the staff, the row).
 
-def _log(what, row, staff, b):
-    return f"if (({row}) >= 20u) " + _reader(what, row, staff, "0u", b) + " "
+def _log(reader, row, staff, at):
+    return (f"if (({row}) >= 20u) "
+            + _log_call("rt_bench_subs15_reader", [f'"{reader}"', row, staff, at],
+                        params="const char *, uint32_t, uint32_t, uint32_t") + " ")
 
 
 # Club_Records::update_records_for_match 0x444930 (ebp frame, record [ebp+0xc]; side [esp+0x64] 0..1, 0x444a9c,
@@ -290,7 +292,7 @@ INSNS.update({
                f"ecx = {_CR_ROW} < 20u ? edx + ecx + 0x190u : "
                f"{_call('rt_bench_record_row_at', ['ecx', _CR_SIDE, _CR_ROW])};"),
     0x445E58: ("lea edx, [eax + eax*4]",
-               _log("3u", _CR_ROW, "eax", "R32(esp + 0x58u)") + "edx = eax + eax * 4u;"),
+               _log("club records", _CR_ROW, "eax", "R32(esp + 0x58u)") + "edx = eax + eax * 4u;"),
 })
 PATCHES[0x4473C7] = (0x14, _rows(_CR, _CR_SIDE))                           # cmp eax, 0x14
 
@@ -301,7 +303,7 @@ PATCHES[0x4473C7] = (0x14, _rows(_CR, _CR_SIDE))                           # cmp
 _BD, _BD_SIDE = "R32(esp + 0x48u)", "(uint32_t)R8(esp + 0x13u)"
 INSNS.update({
     0x6954B4: ("mov cl, byte ptr [esi]",
-               _log("4u", "ebx", "R32(esi - 0x34u)", "esi - 0x34u") + "ecx = (ecx & 0xffffff00u) | R8(esi);"),
+               _log("board", "ebx", "R32(esi - 0x34u)", "esi - 0x34u") + "ecx = (ecx & 0xffffff00u) | R8(esi);"),
     0x695500: ("add esi, 0x49", f"esi = {_step(_BD, 'esi')};"),
 })
 PATCHES[0x695503] = (0x14, _rows(_BD, _BD_SIDE))                          # cmp ebx, 0x14
@@ -312,7 +314,7 @@ PATCHES[0x695503] = (0x14, _rows(_BD, _BD_SIDE))                          # cmp 
 _FW, _FW_SIDE = "R32(esp + 0x1cu)", "(uint32_t)R8(esp + 0x13u)"
 INSNS.update({
     0x5AFE9B: ("lea ecx, [eax + eax*4]",
-               _log("5u", "(edx & 0xffu)", "eax", "esi") + "ecx = eax + eax * 4u;"),
+               _log("fog of war", "(edx & 0xffu)", "eax", "esi") + "ecx = eax + eax * 4u;"),
     0x5AFECD: ("add esi, 0x49", f"esi = {_step(_FW, 'esi')};"),
 })
 PATCHES[0x5AFED0] = (0x14, _rows(_FW, _FW_SIDE))                          # cmp dl, 0x14
@@ -322,7 +324,7 @@ PATCHES[0x5AFED0] = (0x14, _rows(_FW, _FW_SIDE))                          # cmp 
 # added to the competition's totals (0x4a26ca..0x4a27d8). 20 rows (`add eax, 0x49` 0x4a27d9, `cmp edi, 0x14`
 # 0x4a27dc).
 INSNS.update({
-    0x4A26CA: ("xor ebx, ebx", _log("6u", "edi", "R32(eax - 0x32u)", "eax - 0x32u") + "ebx = 0u;"),
+    0x4A26CA: ("xor ebx, ebx", _log("competition totals", "edi", "R32(eax - 0x32u)", "eax - 0x32u") + "ebx = 0u;"),
     0x4A27D9: ("add eax, 0x49", f"eax = {_step('ebp', 'eax')};"),
 })
 PATCHES[0x4A27DC] = (0x14, _rows("ebp", "esi"))                            # cmp edi, 0x14
@@ -335,7 +337,7 @@ PATCHES[0x4A27DC] = (0x14, _rows("ebp", "esi"))                            # cmp
 _MR_SIDE = "(2u - R32(esp + 0x18u))"
 _MR = f"(ebp - 0x190u - 0x625u * {_MR_SIDE})"
 INSNS.update({
-    0x767F2F: ("push esi", _log("7u", "(ebx & 0xffu)", "R32(esi)", "esi") + "esp -= 4; W32(esp, esi);"),
+    0x767F2F: ("push esi", _log("month ratings", "(ebx & 0xffu)", "R32(esi)", "esi") + "esp -= 4; W32(esp, esi);"),
     0x767F39: ("add esi, 0x49", f"esi = {_step(_MR, 'esi')};"),
 })
 PATCHES[0x767F3C] = (0x14, _rows(_MR, _MR_SIDE))                          # cmp bl, 0x14
@@ -354,7 +356,7 @@ _NT, _NT_SIDE = "ebp", "(uint32_t)R8(esp + 0x12u)"
 _NT_LIST = _call("rt_bench_record_player_list", ["R32(esp + 0x78u)", _NT_SIDE, "esp + 0x20u"])
 INSNS.update({
     0x76B6CB: ("mov eax, dword ptr [eax]",
-               _log("8u", "(edx & 0xffu)", "R32(ecx)", "ecx") + "eax = R32(eax);"),
+               _log("national team", "(edx & 0xffu)", "R32(ecx)", "ecx") + "eax = R32(eax);"),
     0x76B6E1: ("add ecx, 0x49", f"ecx = {_step(_NT, 'ecx')};"),
     0x76B7C2: ("add esi, 0x49", f"esi = {_step(_NT, 'esi')};"),
     0x76B908: ("add edi, 0x49", f"edi = {_step(_NT, 'edi')};"),
@@ -374,7 +376,8 @@ PATCHES[0x76BA5D] = (0x14, _rows(_NT, _NT_SIDE))                           # cmp
 _TW, _TW_SIDE = "(esp + 0x2b0u)", "(uint32_t)R8(esp + 0x13u)"
 INSNS.update({
     0x769FBE: ("mov al, byte ptr [esp + 0x13]",
-               _log("9u", "(ebx & 0xffu)", "R32(ebp)", "ebp") + "eax = (eax & 0xffffff00u) | R8(esp + 0x13u);"),
+               _log("team of the week", "(ebx & 0xffu)", "R32(ebp)", "ebp")
+               + "eax = (eax & 0xffffff00u) | R8(esp + 0x13u);"),
     0x76A04E: ("add ebp, 0x49", f"ebp = {_step(_TW, 'ebp')};"),
 })
 PATCHES[0x76A051] = (0x14, _rows(_TW, _TW_SIDE))                          # cmp bl, 0x14
@@ -389,7 +392,7 @@ _FN = "(esp + 0xa4u)"
 _FN_SIDE = "(R32(esp + 0xa4u) == R32(R32(ebx + 0x39u)) ? 0u : 1u)"
 INSNS.update({
     0x5A6D5E: ("mov dl, byte ptr [ecx - 2]",
-               _log("10u", "esi", "edi", "ecx - 0x2eu") + "edx = (edx & 0xffffff00u) | R8(ecx - 2u);"),
+               _log("fine", "esi", "edi", "ecx - 0x2eu") + "edx = (edx & 0xffffff00u) | R8(ecx - 2u);"),
     0x5A6DDD: ("add ecx, 0x49", f"ecx = {_step(_FN, 'ecx')};"),
 })
 PATCHES[0x5A6DE0] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_SIDE]))   # cmp esi, 0x14
@@ -401,7 +404,7 @@ PATCHES[0x5A6DE0] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_SIDE])
 _SC, _SC_SIDE = "R32(esp + 0x324u)", "(uint32_t)R8(esp + 0x34u)"
 INSNS.update({
     0x7B5FB7: ("lea ecx, [eax + eax*4]",
-               _log("11u", "R32(esp + 0x18u)", "eax", "edi - 0x30u") + "ecx = eax + eax * 4u;"),
+               _log("scout report", "R32(esp + 0x18u)", "eax", "edi - 0x30u") + "ecx = eax + eax * 4u;"),
     0x7B61BF: ("add edi, 0x49", f"edi = {_step(_SC, 'edi')};"),
 })
 PATCHES[0x7B61C3] = (0x14, _rows(_SC, _SC_SIDE))                          # cmp eax, 0x14
@@ -417,7 +420,7 @@ INSNS.update({
                f"{_call('rt_bench_record_row_at', ['ecx', _CH_SIDE, _CH_ROW])};"),
     0x7BD3FB: ("mov eax, dword ptr [eax + ecx + 0x190]", "eax = R32(edi);"),
     0x7BD424: ("mov ecx, dword ptr [0xae23bc]",
-               _log("12u", _CH_ROW, "eax", "edi") + "ecx = R32(0xae23bcu);"),
+               _log("club history", _CH_ROW, "eax", "edi") + "ecx = R32(0xae23bcu);"),
 })
 PATCHES[0x7BD671] = (0x14, _rows(_CH, _CH_SIDE))                          # cmp dl, 0x14
 
@@ -436,7 +439,7 @@ INSNS.update({
                f"ebx = {_CS_ROW} < 20u ? eax + ecx + 0x190u : "
                f"{_call('rt_bench_record_row_at', ['ecx', _CS_SIDE, _CS_ROW])};"),
     0x4A0B39: ("mov eax, dword ptr [eax + ecx + 0x190]", "eax = R32(ebx);"),
-    0x4A0B66: ("lea edx, [eax + eax*4]", _log("13u", _CS_ROW, "eax", "ebx") + "edx = eax + eax * 4u;"),
+    0x4A0B66: ("lea edx, [eax + eax*4]", _log("competition stats", _CS_ROW, "eax", "ebx") + "edx = eax + eax * 4u;"),
 })
 PATCHES[0x4A197A] = (0x14, _rows(_CS, _CS_SIDE))                          # cmp eax, 0x14
 
@@ -452,7 +455,7 @@ _RN = "R32(esp + 0x224u)"
 _RN_SIDE = f"(R32(R32(esp + 0x214u)) != R32({_RN}) ? 1u : 0u)"
 INSNS.update({
     0x6B7BBA: ("mov ecx, dword ptr [0xae23bc]",
-               _log("14u", "ebx", "eax", "ebp - 0x3eu") + "ecx = R32(0xae23bcu);"),
+               _log("reaction news", "ebx", "eax", "ebp - 0x3eu") + "ecx = R32(0xae23bcu);"),
     0x6B7C7C: ("add ebp, 0x49", f"ebp = {_step(_RN, 'ebp')};"),
 })
 PATCHES[0x6B7C7F] = (0x14, _call("rt_bench_record_rows_played", [_RN, _RN_SIDE]))   # cmp ebx, 0x14
@@ -467,7 +470,8 @@ PATCHES[0x6B7C7F] = (0x14, _call("rt_bench_record_rows_played", [_RN, _RN_SIDE])
 def _ev(record, side, row, site, legacy):
     """The base [base + 0x190 + field] of the row `row` (a byte, read signed) of `side`."""
     return (f"((int8_t)({row}) >= 20 ? "
-            + _call("rt_bench_record_event_base", [record, f"(uint32_t)({side})", f"(uint32_t)({row})", site])
+            + _call("rt_bench_record_event_base", [record, f"(uint32_t)({side})", f"(uint32_t)({row})", f'"{site}"'],
+                    params="uint32_t, uint32_t, uint32_t, const char *")
             + f" : ({legacy}))")
 
 
@@ -479,8 +483,9 @@ def _ev(record, side, row, site, legacy):
 # Scores 0x724520, the club fixtures printout (0x7d7654, 0x7d7837), the commentary 0x6d7b00 and 0x6d8d10.
 _NH_ROW, _NH_SIDE = "R8(esp + 0x270u)", "R8(esp + 0x274u)"
 INSNS.update({
-    0x6DB323: ("lea eax, [ecx + edx]", f"eax = {_ev('R32(esp + 0x26cu)', _NH_SIDE, _NH_ROW, '0u', 'ecx + edx')};"),
-    0x6DB3A4: ("lea esi, [ecx + edx]", f"esi = {_ev('edi', _NH_SIDE, _NH_ROW, '0u', 'ecx + edx')};"),
+    0x6DB323: ("lea eax, [ecx + edx]",
+               f"eax = {_ev('R32(esp + 0x26cu)', _NH_SIDE, _NH_ROW, 'name helper', 'ecx + edx')};"),
+    0x6DB3A4: ("lea esi, [ecx + edx]", f"esi = {_ev('edi', _NH_SIDE, _NH_ROW, 'name helper', 'ecx + edx')};"),
     0x6DB3A7: ("mov edx, dword ptr [ecx + edx + 0x190]", "edx = R32(esi + 0x190u);"),
 })
 
@@ -490,15 +495,16 @@ INSNS.update({
 # the same scorer (0x71d199..0x71d1d3: entry ebp - 2). The shoot-out list from 0x71d50d (entry esi): the kicker's
 # name ids (0x71d525..0x71d55a) and staff (0x71d64f..0x71d670). Its 7 helper calls are covered above.
 INSNS.update({
-    0x71CD6E: ("lea ecx, [esi + edi]", f"ecx = {_ev('ebx', 'eax & 0xffu', 'edx & 0xffu', '1u', 'esi + edi')};"),
+    0x71CD6E: ("lea ecx, [esi + edi]", f"ecx = {_ev('ebx', 'eax & 0xffu', 'edx & 0xffu', 'overview', 'esi + edi')};"),
     0x71CD71: ("mov esi, dword ptr [esi + edi + 0x198]", "esi = R32(ecx + 0x198u);"),
-    0x71D028: ("lea ecx, [eax + esi]", f"ecx = {_ev('ebx', 'R8(edi)', 'R8(edi + 1u)', '1u', 'eax + esi')};"),
+    0x71D028: ("lea ecx, [eax + esi]", f"ecx = {_ev('ebx', 'R8(edi)', 'R8(edi + 1u)', 'overview', 'eax + esi')};"),
     0x71D02B: ("mov eax, dword ptr [eax + esi + 0x190]", "eax = R32(ecx + 0x190u);"),
     0x71D1D3: ("mov ecx, dword ptr [eax + esi + 0x190]",
-               f"ecx = R32({_ev('ebx', 'R8(ebp - 2u)', 'R8(ebp - 1u)', '2u', 'eax + esi')} + 0x190u);"),
-    0x71D546: ("lea eax, [ecx + edi]", f"eax = {_ev('ebx', 'edx & 0xffu', 'R8(esi + 1u)', '3u', 'ecx + edi')};"),
+               f"ecx = R32({_ev('ebx', 'R8(ebp - 2u)', 'R8(ebp - 1u)', 'overview tally', 'eax + esi')} + 0x190u);"),
+    0x71D546: ("lea eax, [ecx + edi]",
+               f"eax = {_ev('ebx', 'edx & 0xffu', 'R8(esi + 1u)', 'overview shoot-out', 'ecx + edi')};"),
     0x71D549: ("mov ecx, dword ptr [ecx + edi + 0x198]", "ecx = R32(eax + 0x198u);"),
-    0x71D66E: ("add ecx, edx", f"ecx = {_ev('ebx', 'R8(esi)', 'R8(esi + 1u)', '3u', 'ecx + edx')};"),
+    0x71D66E: ("add ecx, edx", f"ecx = {_ev('ebx', 'R8(esi)', 'R8(esi + 1u)', 'overview shoot-out', 'ecx + edx')};"),
 })
 
 # refresh_latest_scores_rows 0x724520 (the live record edi = [entry + 0x5f], 0x724cfd; event index ebp, entry
@@ -506,15 +512,16 @@ INSNS.update({
 # [esp+0x40], 0x724d8a/0x724d90; [ecx + ebp + field] from 0x724db4 to 0x724ddb, ebp reloaded at 0x724dcc); the
 # scorer's staff and +0x14 (0x725208..0x725232: side bl, row [esp+0x40]); the later entries of the same scorer
 # (0x7252aa..0x7252d3: record [esp+0x54], side [esp+0x17], row [ebp - 1]). Its 5 helper calls are covered above.
+_LS_TALLY = _ev('R32(esp + 0x54u)', 'R8(esp + 0x17u)', 'R8(ebp - 1u)', 'latest scores tally', 'eax + edx * 4u + edi')
 INSNS.update({
     0x724DB4: ("mov edx, dword ptr [ecx + ebp + 0x198]",
-               f"ebp = {_ev('edi', 'R8(esp + 0x38u)', 'R8(esp + 0x40u)', '4u', 'ecx + ebp')} - ecx; "
+               f"ebp = {_ev('edi', 'R8(esp + 0x38u)', 'R8(esp + 0x40u)', 'latest scores', 'ecx + ebp')} - ecx; "
                "edx = R32(ecx + ebp + 0x198u);"),
-    0x725228: ("lea eax, [ecx + edx]", f"eax = {_ev('edi', 'ebx & 0xffu', 'R8(esp + 0x40u)', '4u', 'ecx + edx')};"),
+    0x725228: ("lea eax, [ecx + edx]",
+               f"eax = {_ev('edi', 'ebx & 0xffu', 'R8(esp + 0x40u)', 'latest scores', 'ecx + edx')};"),
     0x72522B: ("mov edx, dword ptr [ecx + edx + 0x190]", "edx = R32(eax + 0x190u);"),
     0x7252D0: ("lea eax, [eax + edx*4]",
-               f"eax = {_ev('R32(esp + 0x54u)', 'R8(esp + 0x17u)', 'R8(ebp - 1u)', '5u', 'eax + edx * 4u + edi')}"
-               " - edi;"),
+               f"eax = {_LS_TALLY} - edi;"),
 })
 
 # The commentary: Match_Events::show_event_text 0x6d7b00 (the line of the match screen; record ebp = arg 1, loaded
@@ -522,18 +529,19 @@ INSNS.update({
 # ebp = arg 1 at 0x6d8d2f and 0x6d97b6) pass the event's engine slot +5 (side +6) or +7 (side +8) to 0x6db2d0 as
 # the row (pushes at 0x6d7dad, 0x6d7f28, 0x6d8e4b, 0x6d8f5b).
 def _slot_row(side, slot, site):
-    return _call("rt_bench_record_slot_row", ["ebp", f"(uint32_t)({side})", f"(uint32_t)({slot})", site])
+    return _call("rt_bench_record_slot_row", ["ebp", f"(uint32_t)({side})", f"(uint32_t)({slot})", f'"{site}"'],
+                 params="uint32_t, uint32_t, uint32_t, const char *")
 
 
 INSNS.update({
     0x6D7DA3: ("mov cl, byte ptr [ebx + 5]",
-               f"ecx = (ecx & 0xffffff00u) | {_slot_row('eax & 0xffu', 'R8(ebx + 5u)', '0u')};"),
+               f"ecx = (ecx & 0xffffff00u) | {_slot_row('eax & 0xffu', 'R8(ebx + 5u)', 'commentary')};"),
     0x6D7F1E: ("mov cl, byte ptr [ebx + 7]",
-               f"ecx = (ecx & 0xffffff00u) | {_slot_row('eax & 0xffu', 'R8(ebx + 7u)', '1u')};"),
+               f"ecx = (ecx & 0xffffff00u) | {_slot_row('eax & 0xffu', 'R8(ebx + 7u)', 'commentary second')};"),
     0x6D8E34: ("mov cl, byte ptr [ecx + 6]",
-               f"eax = (eax & 0xffffff00u) | {_slot_row('R8(ecx + 6u)', 'eax & 0xffu', '2u')}; "
+               f"eax = (eax & 0xffffff00u) | {_slot_row('R8(ecx + 6u)', 'eax & 0xffu', 'report')}; "
                "ecx = (ecx & 0xffffff00u) | R8(ecx + 6u);"),
     0x6D8F44: ("mov cl, byte ptr [ecx + 8]",
-               f"eax = (eax & 0xffffff00u) | {_slot_row('R8(ecx + 8u)', 'eax & 0xffu', '3u')}; "
+               f"eax = (eax & 0xffffff00u) | {_slot_row('R8(ecx + 8u)', 'eax & 0xffu', 'report second')}; "
                "ecx = (ecx & 0xffffff00u) | R8(ecx + 8u);"),
 })

@@ -217,8 +217,6 @@ static int check_scout(uint32_t record)
     return 0;
 }
 
-uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, uint32_t site);
-uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, uint32_t site);
 
 /* Phase 5 of docs/specs/2026-11-27-subs-15-plan.md: the commentary's slot of each named player gives the row that
  * holds him (a filled record), and an event row of 20 or more gives his extension row. */
@@ -226,15 +224,15 @@ static int check_events(uint32_t record)
 {
     for (uint32_t side = 0; side < 2; side++) {
         for (uint32_t s = 0; s < NAMED; s++) {
-            uint32_t row = rt_bench_record_slot_row(record, side, s, 0);
+            uint32_t row = rt_bench_record_slot_row(record, side, s, "test");
             if (rd32(g_mem, rt_bench_record_row_at(record, side, row)) != staff_id(side, s))
                 return fail("a commentary slot gives the row of another player");
         }
         for (uint32_t row = 20; row < NAMED; row++)
-            if (rt_bench_record_event_base(record, side, row, 0) + 0x190u != rt_bench_record_row_at(record, side, row))
+            if (rt_bench_record_event_base(record, side, row, "test") + 0x190u != rt_bench_record_row_at(record, side, row))
                 return fail("an event row of 20 or more does not give its extension row");
     }
-    if (rt_bench_record_slot_row(record, 0, 24, 0) >= 20) return fail("the slot with an event is not below row 20");
+    if (rt_bench_record_slot_row(record, 0, 24, "test") >= 20) return fail("the slot with an event is not below row 20");
     return 0;
 }
 
@@ -295,7 +293,7 @@ static int run(void)
         rt_bench_record_test_read(7, copy);
         if (check_rows(engine, copy, "version 1")) return 1;
         for (uint32_t s = 0; s < NAMED; s++)
-            if (rt_bench_record_slot_row(copy, 0, s, 0) != s) return fail("a version 1 part maps a slot");
+            if (rt_bench_record_slot_row(copy, 0, s, "test") != s) return fail("a version 1 part maps a slot");
         v1[0] = 2;                                       /* version 2 that ends after the entries */
         if (rt_bench_record_part_decode(v1, size - 56, 100) != -1) return fail("a version 2 part without its maps");
         free(v1);
@@ -319,7 +317,7 @@ static int run(void)
     if (rt_bench_record_rows(record, 0) != 20 || rt_bench_record_rows(record, 1) != 20 ||
         rt_bench_ratings_passes(record) != 2)
         return fail("a bench of 9 has extension rows");
-    if (rt_bench_record_slot_row(record, 0, 15, 0) != 15) return fail("a bench of 9 maps a commentary slot");
+    if (rt_bench_record_slot_row(record, 0, 15, "test") != 15) return fail("a bench of 9 maps a commentary slot");
     if (rt_bench_record_step(record, row_addr(record, 0, 19)) != row_addr(record, 0, 20))
         return fail("the step past row 19 with a bench of 9");
     rt_bench_bench_cap = cap;

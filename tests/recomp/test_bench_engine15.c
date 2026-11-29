@@ -343,8 +343,7 @@ static int check_many_came_on(void)
     put_event(events, k++, 0x1fcc, 0, 25);                 /* never came on (no logged event in a real match) */
     static const uint8_t eight_order[20] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 17, 18, 19, 20, 21, 22, 12};
     if (!failed) failed = expect_order(engine, 0, eight_order, "8 came on", 0);
-    uint8_t on[28];
-    uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[28]);
+    uint8_t on[BENCH_ENGINE_ROWS];
     if (!failed && rt_bench_came_on_rows(engine, 0, on) != 8) failed = fail("8 came on in side 0");
     /* The came-on list: entries 0..10 of a side at +0x453a + (side*11 + k)*4, from the 12th in the old bank region. */
     if (!failed && (rt_bench_came_on_at(engine, 11, 11 + 10) != engine + 0x453a + 21 * 4 ||

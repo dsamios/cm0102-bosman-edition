@@ -10,6 +10,7 @@
 enum {
     BENCH_LEGACY_PLAYERS = 20,
     BENCH_TARGET_PLAYERS = 26,
+    BENCH_EXTENSION_ROWS = BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS,   /* extension rows a side of a match record */
     BENCH_PLAYER_BYTES = 0x1be,
     BENCH_PLAYER_BANK = 0x4796,
     BENCH_LEGACY_BANK_END = 0x8d46,
@@ -135,6 +136,18 @@ uint32_t rt_bench_record_row(uint32_t engine, uint32_t side, uint32_t slot);
  * extension rows 20 + its index there (win/bench_record.c), else 0xff. */
 uint32_t rt_bench_record_event_row(uint32_t engine, uint32_t side, uint32_t slot);
 uint32_t rt_bench_record_row_at(uint32_t record, uint32_t side, uint32_t row);
+/* The named slots of a side that have no row of the 20 (the record's extension rows, win/bench_record.c): those who
+ * came on, then the unused ones, each in slot order; their count. */
+uint32_t rt_bench_record_extension_slots(uint32_t engine, uint32_t side, uint8_t slots[BENCH_EXTENSION_ROWS]);
+/* The record rows of a side's substitutes who came on, in slot order (20.. for extension rows); their count. */
+uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS]);
+/* Entry k of the engine's commentary list (engine +0x8f7a: count at +6, 14-byte entries at +0x720; code +0, slot
+ * +5, side +6), 0 past its count. */
+uint32_t rt_bench_engine_event(uint32_t engine, uint32_t k);
+/* The readers of the event log and the commentary (win/bench_record.c, tools/recomp/bench_record.py): the base of
+ * a row 20.. of the log, and the record row of an engine slot. site names the reader in the RECOMP_SUBS15_LOG line. */
+uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, const char *site);
+uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, const char *site);
 /* MATCH_MAN::bring_on 0x6cdd00: the address of entry esi = side*11 + count of the came-on list (engine +0x453a, 11
  * a side); from the 12th substitute of a side on (engine layout only), in the old bank region (BENCH_CAME_ON_EXT). */
 enum { BENCH_CAME_ON = 0x453a, BENCH_CAME_ON_SIDE = 11, BENCH_CAME_ON_EXT = BENCH_PLAYER_BANK, BENCH_CAME_ON_MAX = 16 };
@@ -142,6 +155,8 @@ uint32_t rt_bench_came_on_at(uint32_t engine, uint32_t side11, uint32_t index);
 /* Test switch RECOMP_SUBS15_FORCE=n (tests/smoke/subs15_run.py): the computer makes up to n substitutions at each
  * call of make_substitutions 0x6e1090, for every club. 0 without the switch. */
 int rt_bench_subs15_force(void);
+/* Test switch RECOMP_SUBS15_LOG: the lines of tests/smoke/subs15_run.py (bench_engine.c, win/bench_record.c). */
+int rt_bench_subs15_log_on(void);
 /* From the wrap of 0x6e2000 (win/call_up_news.c): with the switch, the picks of a call from make_substitutions. */
 void rt_bench_subs15_force_picks(uint32_t esp_at_entry);
 uint32_t rt_bench_ratings_rows(uint32_t record);

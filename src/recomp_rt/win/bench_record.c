@@ -58,7 +58,7 @@
 #include <string.h>
 
 enum {
-    EXTRA = BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS,   /* 6 rows a side */
+    EXTRA = BENCH_EXTENSION_ROWS,                      /* 6 rows a side */
     ROWS = BENCH_LEGACY_PLAYERS,
     ROW = 0x49,
     BLOCK = 0x625,
@@ -94,19 +94,11 @@ _Static_assert(ROW0 + ROWS * ROW == 0x11f + BLOCK && 0x744 + BLOCK + 13 + 4 == R
 #define NAME_SIZE 260u
 
 extern int rt_heap_zone_once;      /* heap.c: the next allocation goes to the zone */
-uint32_t rt_bench_record_overflow(uint32_t engine, uint32_t side, uint8_t slots[EXTRA]);   /* bench_engine.c */
 
 static int log_on(void)
 {
     static int on = -1;
     if (on < 0) on = getenv("RECOMP_BENCH_RECORD_LOG") != NULL;
-    return on;
-}
-
-static int subs15_log_on(void)
-{
-    static int on = -1;
-    if (on < 0) on = getenv("RECOMP_SUBS15_LOG") != NULL;
     return on;
 }
 
@@ -462,10 +454,8 @@ static void check_rows(uint32_t engine, uint32_t record)
  * gives them (tests/smoke/subs15_run.py checks the names the readers of Phase 5 take against these). */
 static void log_events(uint32_t engine, const SlotMap *map)
 {
-    uint32_t list = rd32(g_mem, engine + 0x8f7a);
-    int count = list ? (int16_t)rd16(g_mem, list + 6) : 0;
-    for (int k = 0; k < count; k++) {
-        uint32_t e = list + 0x720 + (uint32_t)k * 14, side = rd8(g_mem, e + 6) != 0, slot = rd8(g_mem, e + 5);
+    for (uint32_t k = 0, e; (e = rt_bench_engine_event(engine, k)) != 0; k++) {
+        uint32_t side = rd8(g_mem, e + 6) != 0, slot = rd8(g_mem, e + 5);
         if (slot < MAP_SLOTS && map->row[side][slot] != 0xff && map->row[side][slot] >= ROWS)
             fprintf(stderr, "recomp: subs15: event code %04x side %u slot %u row %u staff %d\n", rd16(g_mem, e),
                     side, slot, map->row[side][slot], (int32_t)map->staff[side][slot]);
@@ -481,9 +471,8 @@ void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
         return;
     }
     if (check_on()) check_rows(engine, record);
-    if (subs15_log_on()) {
+    if (rt_bench_subs15_log_on()) {
         /* tests/smoke/subs15_run.py: the rows of the players who came on (20.. are extension rows). */
-        uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS]);
         for (uint32_t side = 0; side < 2; side++) {
             uint8_t on[BENCH_ENGINE_ROWS];
             uint32_t count = rt_bench_came_on_rows(engine, side, on);
@@ -498,7 +487,7 @@ void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
     memset(rows, 0, sizeof rows);
     for (uint32_t side = 0; side < 2 && !rt_unwinding; side++) {
         uint8_t slots[EXTRA];
-        uint32_t count = rt_bench_record_overflow(engine, side, slots);
+        uint32_t count = rt_bench_record_extension_slots(engine, side, slots);
         if (!count) continue;
         uint32_t club = side_club(record, side);
         int numbers = side_numbers(engine, side, club);
@@ -518,7 +507,7 @@ void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
                 map.row[side][slot] = (uint8_t)rt_bench_record_event_row(engine, side, slot);
                 map.staff[side][slot] = rd32(g_mem, staff);
             }
-        if (subs15_log_on()) log_events(engine, &map);
+        if (rt_bench_subs15_log_on()) log_events(engine, &map);
         live_put(record, n, (const uint8_t (*)[EXTRA][ROW])rows, &map);
         if (log_on())
             fprintf(stderr, "recomp: bench record: record %08x has %u and %u extension rows\n", record, n[0], n[1]);
@@ -644,7 +633,7 @@ uint32_t rt_bench_record_position_word(uint32_t p, uint32_t row)
 }
 
 /* Rows of a side up to the last extension row of a player who came on (+0x32 not 0xff; they come before the
- * unused ones, rt_bench_record_overflow). For a reader that does not skip unused substitutes itself
+ * unused ones, rt_bench_record_extension_slots). For a reader that does not skip unused substitutes itself
  * (Fine::is_fine_justified 0x5a69b0, match_day_post_player_reaction_news 0x6b79a0), so with 9 or fewer substitutions
  * it walks the 20 rows as before. */
 uint32_t rt_bench_record_rows_played(uint32_t record, uint32_t side);
@@ -667,33 +656,44 @@ uint32_t rt_bench_record_player_list(uint32_t record, uint32_t side, uint32_t st
     return list;
 }
 
-/* RECOMP_SUBS15_LOG: what a reader after a match takes from an extension row (bench_record.py, Phase 3 of
- * docs/specs/2026-11-27-subs-15-plan.md). what 0: PlayerStats::record_match 0x7c0d70 at 0x7c11b0, a = the stats
- * entry, b = the row; 1: update_appearance_clauses_after_match 0x8c39f0 counts the player as played (0x8c3b5e);
- * 2: RulingBody::process_match 0x7e7ff0 passes the row (b) to the body's booking slot (0x7e82a1). Phases 4 and 8,
- * what 3.. (READERS below, b = the row): the reader takes the player of the row. */
-static const char *const READERS[] = {
-    "club records", "board", "fog of war", "competition totals", "month ratings", "national team", "team of the week",
-    "fine", "scout report", "club history", "competition stats", "reaction news"
-};
+/* RECOMP_SUBS15_LOG: what a reader after a match takes from an extension row (tools/recomp/bench_record.py, Phases
+ * 3, 4 and 8 of docs/specs/2026-11-27-subs-15-plan.md; the calls run only for rows 20..). */
 
-void rt_bench_subs15_reader(uint32_t what, uint32_t row, uint32_t staff, uint32_t a, uint32_t b);
-void rt_bench_subs15_reader(uint32_t what, uint32_t row, uint32_t staff, uint32_t a, uint32_t b)
+/* PlayerStats::record_match 0x7c0d70 at 0x7c11b0: the stats entry it adds the row to. */
+void rt_bench_subs15_stats(uint32_t row, uint32_t staff, uint32_t entry, uint32_t at);
+void rt_bench_subs15_stats(uint32_t row, uint32_t staff, uint32_t entry, uint32_t at)
 {
-    if (!subs15_log_on()) return;
-    if (what >= 3 && what - 3 < sizeof READERS / sizeof READERS[0])
-        fprintf(stderr, "recomp: subs15: %s row %u staff %d: came on %u, rating %u\n", READERS[what - 3], row,
-                (int32_t)staff, rd8(g_mem, b + 0x32), rd8(g_mem, b + 0x35));
-    else if (what == 0)
+    if (rt_bench_subs15_log_on())
         fprintf(stderr, "recomp: subs15: stats row %u staff %d: appearances %u as substitute %u, rating %u total %u, "
-                "+0x2c %u total %u, +0x2d %u total %u\n", row, (int32_t)staff, rd8(g_mem, a), rd8(g_mem, a + 1),
-                rd8(g_mem, b + 0x35), rd16(g_mem, a + 0xe), rd8(g_mem, b + 0x2c), rd8(g_mem, a + 0xb),
-                rd8(g_mem, b + 0x2d), rd8(g_mem, a + 0xc));
-    else if (what == 1)
+                "+0x2c %u total %u, +0x2d %u total %u\n", row, (int32_t)staff, rd8(g_mem, entry),
+                rd8(g_mem, entry + 1), rd8(g_mem, at + 0x35), rd16(g_mem, entry + 0xe), rd8(g_mem, at + 0x2c),
+                rd8(g_mem, entry + 0xb), rd8(g_mem, at + 0x2d), rd8(g_mem, entry + 0xc));
+}
+
+/* update_appearance_clauses_after_match 0x8c39f0 counts the player as played (0x8c3b5e). */
+void rt_bench_subs15_clauses(uint32_t row, uint32_t staff);
+void rt_bench_subs15_clauses(uint32_t row, uint32_t staff)
+{
+    if (rt_bench_subs15_log_on())
         fprintf(stderr, "recomp: subs15: appearance clauses row %u staff %d: played\n", row, (int32_t)staff);
-    else
+}
+
+/* RulingBody::process_match 0x7e7ff0 passes the row to the body's booking slot (0x7e82a1). */
+void rt_bench_subs15_discipline(uint32_t row, uint32_t staff, uint32_t at);
+void rt_bench_subs15_discipline(uint32_t row, uint32_t staff, uint32_t at)
+{
+    if (rt_bench_subs15_log_on())
         fprintf(stderr, "recomp: subs15: discipline row %u staff %d: booking slot, +0x2c %u +0x2d %u\n", row,
-                (int32_t)staff, rd8(g_mem, b + 0x2c), rd8(g_mem, b + 0x2d));
+                (int32_t)staff, rd8(g_mem, at + 0x2c), rd8(g_mem, at + 0x2d));
+}
+
+/* Another reader (its name from bench_record.py, such as "club records") takes the player of the row at `at`. */
+void rt_bench_subs15_reader(const char *reader, uint32_t row, uint32_t staff, uint32_t at);
+void rt_bench_subs15_reader(const char *reader, uint32_t row, uint32_t staff, uint32_t at)
+{
+    if (rt_bench_subs15_log_on())
+        fprintf(stderr, "recomp: subs15: %s row %u staff %d: came on %u, rating %u\n", reader, row, (int32_t)staff,
+                rd8(g_mem, at + 0x32), rd8(g_mem, at + 0x35));
 }
 
 /* Rows the second pass (side 0) or third pass (side 1) of the Player Ratings view draws: rows 20.. of the side,
@@ -1100,25 +1100,27 @@ static int logged_once(uint32_t a, uint32_t b, uint32_t c)
     return 0;
 }
 
-static const char *const EVENT_SITES[] = {
-    "name helper", "overview", "overview tally", "overview shoot-out", "latest scores", "latest scores tally"};
+/* A key of a site's name for logged_once (FNV-1a). */
+static uint32_t site_key(const char *site)
+{
+    uint32_t h = 2166136261u;
+    while (*site) h = (h ^ (uint8_t)*site++) * 16777619u;
+    return h;
+}
 
 /* A reader of the event log (+0x57, row byte +1, read signed) with a row of 20 or more, which fill_match_record
  * gives a player in an extension row (20 + its index, rt_bench_record_event_row): the base that the reader's
  * instructions add 0x190 + field to (row_at - 0x190), the extension row, or the empty row (ids -1, no name) when
  * the record has none. Only called for such rows, so the original's code runs for rows 0..19 and 0xff. */
-uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, uint32_t site);
-uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, uint32_t site)
+uint32_t rt_bench_record_event_base(uint32_t record, uint32_t side, uint32_t row, const char *site)
 {
     uint32_t at = rt_bench_record_row_at(record, side & 1u, row & 0xffu);
-    if (subs15_log_on() && !logged_once(record ^ (site << 24), (side & 1u) << 8 | (row & 0xffu), rd32(g_mem, at)))
-        fprintf(stderr, "recomp: subs15: event name %s side %u row %u staff %d\n",
-                site < sizeof EVENT_SITES / sizeof *EVENT_SITES ? EVENT_SITES[site] : "?", side & 1u, row & 0xffu,
+    if (rt_bench_subs15_log_on()
+        && !logged_once(record ^ site_key(site), (side & 1u) << 8 | (row & 0xffu), rd32(g_mem, at)))
+        fprintf(stderr, "recomp: subs15: event name %s side %u row %u staff %d\n", site, side & 1u, row & 0xffu,
                 (int32_t)rd32(g_mem, at));
     return at - ROW0;
 }
-
-static const char *const COMMENTARY_SITES[] = {"commentary", "commentary second", "report", "report second"};
 
 /* The commentary of a match, Match_Events::show_event_text 0x6d7b00 (0x6d7da3, 0x6d7f1e) and build_report_text
  * 0x6d8d10 (0x6d8e29, 0x6d8f39), passes an event's engine slot (+5 or +7, side +6 or +8) as the row to
@@ -1126,19 +1128,17 @@ static const char *const COMMENTARY_SITES[] = {"commentary", "commentary second"
  * shows its rows in record_order (bench_engine.c) when more than 9 are named, so the slot is the row of its last
  * fill (rt_bench_record_fill_extension). A record without that map (no extension rows: rows are slots) gives the
  * slot. */
-uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, uint32_t site);
-uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, uint32_t site)
+uint32_t rt_bench_record_slot_row(uint32_t record, uint32_t side, uint32_t slot, const char *site)
 {
     slot &= 0xffu;
     side = (side & 0xffu) != 0;
     Live *l = live_n ? live_find(record) : NULL;
     if (!l || !l->mapped || slot >= MAP_SLOTS || l->map.row[side][slot] == 0xff) return slot;
     uint32_t row = l->map.row[side][slot];
-    if (row != slot && subs15_log_on() && !logged_once(record ^ (site << 24) ^ 0x80000000u, side << 8 | slot,
-                                                     l->map.staff[side][slot]))
-        fprintf(stderr, "recomp: subs15: commentary %s side %u slot %u row %u staff %d, slot staff %d\n",
-                site < sizeof COMMENTARY_SITES / sizeof *COMMENTARY_SITES ? COMMENTARY_SITES[site] : "?", side, slot,
-                row, (int32_t)rd32(g_mem, rt_bench_record_row_at(record, side, row)),
+    if (row != slot && rt_bench_subs15_log_on()
+        && !logged_once(record ^ site_key(site) ^ 0x80000000u, side << 8 | slot, l->map.staff[side][slot]))
+        fprintf(stderr, "recomp: subs15: commentary %s side %u slot %u row %u staff %d, slot staff %d\n", site, side,
+                slot, row, (int32_t)rd32(g_mem, rt_bench_record_row_at(record, side, row)),
                 (int32_t)l->map.staff[side][slot]);
     return row;
 }
