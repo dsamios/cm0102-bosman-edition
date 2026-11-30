@@ -221,3 +221,171 @@ For the paths of C, Phase 2 can call `override_fixture` with the competition and
 way `bench_friendly.py` hooks 0x5c6272. EuroChampQual's historic fixtures are all played before the start and need
 nothing. (Phase 2: only the UsaMls and `season_mls.c` hooks were made; the qualifier paths never run, see the
 correction in 1.)
+
+## Phase 4: how substitutions are made (2026-11-30)
+
+Research only, no code changed. The code was read in the clean 3.9.68 cm0102.exe with `tools/research/orig.py`. The
+Law text comes from the IFAB site (read 2026-11-30): Law 3 at https://www.theifab.com/laws/latest/the-players/ and
+the 2026/27 changes at https://www.theifab.com/law-changes/latest/ ("Law changes 26/27"). The concussion and
+time-limited substitution protocols under "Notes and modifications" were not read.
+
+Words: engine = `CM3_MATCH_ENGINE`. Its `MATCH_MAN` of side s is at engine `+0x9032 + s*0xd0` (0x6c56ba, 0x6c584e,
+0x6c59f3). `MATCH_MAN +0x17` is the substitutions left, `+0x19` is 1 for a reserve side (2026-10-14 inventory),
+`+0x1b` the manager. The clock `+0x8ed0` counts 11 a minute (the minute is `clock / 11`, 0x6c55b5..0x6c55cc). A
+**substitution opportunity** is the Law's word: one stoppage in which a team brings on one or more substitutes.
+
+### 1. What Law 3 of 2026/27 says, and what a match of the game can meet
+
+| Rule (Law 3, 2026/27) | In the game? |
+|---|---|
+| 3.2: up to 5 substitutes used in an official competition, set by the competition; 3 to 15 named | Yes: the counts of Phases 1 to 3 (bench, substitutes used). |
+| 3.2: a team that may use 5 "has a maximum of three substitution opportunities", and "may additionally make substitutions at half-time" | **Not enforced.** The engine counts only substitutes used (`+0x17`). |
+| Footnote: "Multiple substitutions (and requests) by a team during the same stoppage in play count as one used substitution opportunity"; when both teams substitute at once, it counts for both | Not enforced (each side would count its own). |
+| "Substitutions may also be made in the period between full-time and the start of extra time, and at half-time in extra time – these do not count" | The engine knows each break (section 2.3). |
+| Extra time: "any unused substitutes and substitution opportunities may be used in extra time" | Would follow from a count kept for the match. |
+| Extra time: the competition rules say "whether one additional substitute may be used"; "Where competition rules permit teams to use one additional substitute in extra time, each team will have one additional substitution opportunity" | Not in the game: no rule or table column holds it. |
+| Senior A international friendlies (changed for 2026/27): 15 named, "a maximum of six eight may be used" (8, up to 11 by agreement); "The restrictions and procedures in place in relation to substitution opportunities in official competitions will apply" (3 opportunities) | Not followed, by the user's decision of 2026-11-30: international friendlies take the friendly pair (15 from 15), as club friendlies. |
+| Other friendlies: up to 6 used when no agreement; the Law states no opportunity limit for them | The friendly pair (15 from 15). No limit to add. |
+| Additional permanent concussion substitutes, by competition protocol | **No place in the game:** it has no concussions. Its injuries (events 0x1f56 and 0x1f57, 0x6d0be8, 0x6d0c4a) take a player off as now and use a normal substitution. |
+| 3.3 and 3.5, new for 2026/27: the player who is replaced must be off within 10 seconds of the board, else the substitute may enter only at the first stoppage after one minute | No place: the game has no substitution board and no walk off. A human's substitution happens at once when the tactics screen closes, even in open play (section 2.2). |
+| 3.3: the substitute enters "during a stoppage in play" | The computer's substitutions come at stoppages, injuries and sendings off (section 2.1). The human's come at the moment of return (section 2.2). The original never waits for a stoppage. |
+| Return substitutions (only youth, veterans, disability and grassroots football) | No place. |
+
+So what a match of the game can meet: at most 3 opportunities a side during play, the breaks not counted (half-time,
+before extra time, half-time of extra time), unused ones carried into extra time, and, where a competition allows
+it, a sixth substitute (one more than its count) with one more opportunity in extra time.
+
+### 2. The code
+
+#### 2.1 The computer: `MATCH_MAN::make_substitutions` 0x6e1090
+
+**What one call does.** It returns at once when `+0x17` is 0 (0x6e10a1..0x6e10af). It lists the side's players on
+the pitch (and those off for treatment, `+0x19 == 0xfe` without `+0x1e`, 0x6e10c4..0x6e10ee), sorts them (qsort
+0x945333 with 0x6e0df0 or 0x6e0fe0, 0x6e10f0..0x6e1117) and takes the first `min(+0x17, players)` of them as the
+places to fill (0x6e111c..0x6e1129). It adds every unused bench player (`+0x19 == 0xff`, rows 11 to 11 + bench,
+0x6e11f4..0x6e123d) and lets the picker `match_man_assign_players_to_positions` 0x6e2000 (0x6e1415) choose the best
+player for each place. Then for each place: a bench player chosen is brought on, `+0x17` goes down by one
+(0x6e14f6..0x6e1509), and he enters (`place_player_at_entry_cell` 0x6cdd00, 0x6e150c); a player on the pitch not
+chosen goes off (`remove_player_from_pitch` 0x6cdd50 at 0x6e15d5, `+0x19 = 0xfc`). So **one call can bring on from 0
+up to all the substitutions left**, in one moment: it already is one opportunity in the Law's sense. It ends with
+the captain and positions (0x6e1927, `reassign_positions` 0x6e1aa0 at 0x6e192e).
+
+**When it is called.** Six calls (`orig.py calls 6e1090`), not two as the plan had (its 0x6d1647 is the `lea`
+before the call at 0x6d164d):
+
+| Call | Function | When | Argument |
+|---|---|---|---|
+| 0x6c5854 (side 0), 0x6c59f9 (side 1) | `CM3_MATCH_ENGINE::handle_stoppage` 0x6c54a0 | Every engine step while the ball is not in play (`run_match_steps` 0x6b98c0 calls it when the state `+0x8eb2` is not 0, 0x6b9dc5..0x6b9dd1), also in the breaks (state 8). The side's call needs minute > 10 + random(50) (0x6c581f..0x6c5835) and more than 55 clock units (5 minutes) since its last call (`+0x8ecc` / `+0x8ece`, 0x6c5837..0x6c584a, set again at 0x6c5862, 0x6c5a09) | 0 |
+| 0x6d0e3f | `CM3_MATCH_ENGINE::process_injured_players` 0x6d0b60 (from 0x6ba73e when `+0x8eb5` is set) | An injured player of the side was taken off (events 0x1f56, 0x1f57); only when `+0x17` is not 0 (0x6d0e2d..0x6d0e35), else `reassign_positions` (0x6d0e60) | 0 |
+| 0x6cdbbc, 0x6cdbfa | `CM3_MATCH_ENGINE::send_off_player` 0x6cda20 | A player of the side is sent off: with substitutions left and a goalkeeper sent off, a call that fills the goal (0x6cdba2..0x6cdbbc); else `reassign_positions` and a call with 0 (0x6cdbd8..0x6cdbfa), in a full match only (0x6cdbcf) | 1, 0 |
+| 0x6d164d | `CM3_MATCH_ENGINE::process_queued_fouls` 0x6d1210 | After queued fouls, for a side marked at engine `+0x1cb + side` (0x6d1594), when `+0x17` is not 0 (0x6d163b..0x6d1643) | 1 |
+
+Each call is made only for a side that the computer runs: the manager `+0x1b` is not a human manager (one of the
+last 16 staff records with `+0x5f` set, 0x6c57b1..0x6c57d3), or is on holiday (`HUMAN_MANAGER::is_on_holiday`
+0x5fd210, 0x6c57dc), or the side is a reserve side (`+0x19`) of a club team whose reserve team the human does not
+control (0x6c57e5..0x6c581d; `controls_reserve_team` 0x5fd480). The same test is at 0x6d0dae..0x6d0e27,
+0x6cdaf8..0x6cdb7f and 0x6d15b1..0x6d1635. For the human's first team the engine never calls it.
+
+A quick match (engine byte `+0`, set by `init_match` 0x6b7f20 from its second argument at 0x6b85ec..0x6b85f9, and
+always when the match engine is off, 0x6b85fb..0x6b8604) goes to `quick_simulate_match` 0x6beeb0 (0x6b98ce..0x6b98d7),
+which calls only `send_off_player` (0x6bf589, 0x6bf673); there only the goalkeeper call 0x6cdbbc can run (0x6cdbc1,
+0x6cdbcf). `MATCH_DAY::play_matches` passes `match_day_can_quick_simulate` 0x6b66a0 (0x6b4ae3..0x6b4af2), which is
+false for a match of a human manager's club (0x6b6706..0x6b6728). So quick matches make almost no substitutions now,
+and a limit changes nothing there.
+
+How many opportunities the computer uses today was not measured. From the code: from its random start minute on,
+it can call at every stoppage 5 minutes apart, plus each injury and sending off, and a call may bring on one player
+only. With 3 substitutes used that rarely matters; with 5 or more it can take more than 3 opportunities.
+
+#### 2.2 The human: the tactics screen
+
+- The match screen's Tactics button opens the tactics screen with the live match (`open_match_screen` 0x718aa0,
+  0x71ab6c..0x71abae; in a shoot-out the penalty takers screen, 0x71aada..0x71ab57). The watched match runs one
+  engine step from the match screen's input (0x71a4fd -> 0x6b55c0 -> 0x6b98c0 at 0x6b5736), so it waits while the
+  tactics screen is open (inference from that call chain).
+- A drag from the bench is allowed while `+0x17` minus the queued count `+0x4a1f` is above 0 (0x89cde8..0x89ce09;
+  the fork adds "fewer than 9 queued", `tools/recomp/bench_engine.py` INSNS 0x89ce05). Otherwise the bench player is
+  drawn as a plain name that cannot be dragged (0x89ce0f..0x89ce25, 0x89cea5..0x89ceb0). There is no message.
+- `Tactics_Screen::queue_substitution` 0x8ac100 only records the pair in the screen's copy (off `+0x4a0d`, on
+  `+0x4a16`, count `+0x4a1f`, 0x8ac188..0x8ac1a8); a change that brings on a player already queued to go off is
+  merged into that pair (0x8ac172..0x8ac17c, 0x8ac242..0x8ac2e8).
+- On return to the match, `Tactics_Screen::apply_changes` 0x8a80d0 (called at 0x8a2d85 in `tactics_screen_close_and_apply`
+  0x8a2d70, and at 0x8a007b and 0x8a2b07 in `tactics_screen_handle_event` 0x89f710) posts **one** event for all the queued changes when the count is not 0
+  (0x8a8264..0x8a82b2: 0x1f5a for one, 0x1f5c for two, 0x1f59 for more), then calls
+  `Tactics_Screen::apply_substitution` 0x8ac3d0 for each pair (0x8a82c3..0x8a82e9). Each brings the player on at
+  once (0x6cdd00 at 0x8ac45a), takes the other off (0x6cdd50 at 0x8ac4f9) and lowers `+0x17` by one (0x8ac51a..0x8ac530).
+  `build_return_to_match_text` 0x8a8630 lists them in the confirmation box first (0x8a8657..0x8a8927).
+
+So one return from the tactics screen with at least one substitution is one opportunity, and one place
+(0x8a8264) sees it.
+
+#### 2.3 How the engine knows half-time and extra time
+
+`+0x8ed4` holds the end of the current period: 0x1ef (45 minutes) in the first half (set at kick-off, 0x6b82a8),
+0x3de (90) in the second, 0x483 (105) and 0x528 (120) in extra time, 1 for a shoot-out, 0 at the end.
+`CM3_MATCH_ENGINE::period_completed` 0x6bd930 (from 0x6b9ee8) moves it when the clock passes the period's end plus
+the added time `+0x8eb7`:
+
+| Break | Clock `+0x8ed0` set to | `+0x8ed4` set to | Where |
+|---|---|---|---|
+| Half-time | 0x1ef | 0x3de | 0x6bd9d6, 0x6bda2b |
+| Full time, extra time follows (fixture flags `+0x38`, 0x6bda9e..0x6bdb37) | 0x3de | 0x483 | 0x6bdc78..0x6bdc88, 0x6bdd6e..0x6bdd7e |
+| Half-time of extra time | 0x483 | 0x528 | 0x6be0ca..0x6be0dc |
+
+Each sets the state `+0x8eb2` to 8 (kick-off to come). The next engine step only posts the kick-off line (0x6b9b6e..0x6b9bc3,
+0x1f74) and the one after kicks off. So **a break is: state 8 and the clock at 0x1ef, 0x3de or 0x483**; before the
+match starts the clock is 0 or 1 (0x6b9b81). A human who opens the tactics screen during the half-time lines returns
+in a break; the computer's stoppage call also runs there (state 8 is not 0).
+
+#### 2.4 Network games
+
+The host plays every match and runs every screen; a joiner only shows what the host sends
+(`run_network_client` 0x7fdc00, section 4 of Phase 1). `MATCH_DAY::play_matches` opens a joiner's screens on its
+channel (0x6b4566, docs/research/2026-10-27-network-code-reading.md section 16), so a joiner's tactics screen is the
+same code (0x89cde8, 0x8a80d0) running on the host. A count kept in the host's engine covers every human manager,
+and a line on the tactics screen reaches a joiner as widgets. Only the host's options count, as for the counts.
+
+### 3. Options for the user
+
+Each acts only while `modern_substitutions` is on, so a game with the default options plays and saves as now.
+
+**(a) Count opportunities: 3 a side during play, the breaks free.** For every fixture that is not a friendly (the
+Phase 1 test) whose substitutes used are more than 3. A per-match count of each side lives in the runtime (made at
+`init_match` 0x6b7f20 or `MATCH_MAN::init` 0x6db500; a match is played within one day and is not saved, an
+inference to check). An opportunity is used when `+0x17` goes down outside a break, and a second fall at the same
+clock is the same opportunity (the Law's "same stoppage"). When none is left outside a break, the engine and the
+screen read `+0x17` as 0 at its readers 0x6e10a1, 0x6d0bff, 0x6d0e2d, 0x6cdba2, 0x6d163b and the drag test 0x89cdfe:
+then the original's own "no substitutions left" paths run (`reassign_positions`, an injured player not replaced, the
+bench not draggable), paths it already plays when `+0x17` is 0. The rule as a pure function with a ctest, a log
+line per match (opportunities used per side), and the checks of Phase 3. Cost: one code phase and one checks phase.
+Risk: the computer may use its 3 opportunities early and then play an injury with 10 (see (c)).
+
+**(a+) Extra time.** "Unused opportunities carry into extra time" comes free with (a). A sixth substitute with a
+fourth opportunity needs a rule per competition that the game does not have. Choices: none; for every fixture with
+extra time under the option (one more at the move to 0x483: `+0x17` and the limit up by one at 0x6bdc88 and
+0x6bdd7e, never past the unused bench); or a new option to switch it. A column of the rules table per competition
+would need research of each competition's 2026/27 rules: not proposed. Cost: small, inside (a)'s phases.
+
+**(b) Show the opportunities left.** Without it, a human sees the bench become not draggable with no reason.
+- (b1) A line in the box on return to the match (`build_return_to_match_text` 0x8a8630), for example "Substitution
+  opportunities left: 1", and in the half-time box. Small, inside (a)'s phases.
+- (b2) A line on the tactics screen itself: a new text in `tactics_screen_build` 0x899ea0 (7198 bytes, with the
+  widescreen layout). One phase more, and screenshots for both layouts.
+
+**(c) The computer groups its substitutions.** One call already brings on several players when the picker wants
+them (2.1). Grouping more means a policy: for example no tactical call (the stoppage calls 0x6c5854, 0x6c59f9) while
+only one opportunity is left before minute 80, so one stays for an injury. First measure how many opportunities
+the computer uses with 5 substitutes (a log of each call that brings on players, a run like Phase 3's). Cost: the
+measurement inside (a)'s checks phase; a policy, if needed, one phase more.
+
+**(d) Leave as now.** Only the counts. No cost. The 3-opportunity rule of today's game is missing.
+
+Not proposed: holding a human's substitution until the next stoppage (Law 3.3) or the 10-second rule. The
+original brings players on at once, and holding them would change how the tactics screen works for little gain.
+
+Recommendation: (a) with (a+) "for every fixture with extra time", (b1), and the measurement of (c) in the checks
+phase, with a policy only if the computer often runs out. Friendlies stay without a limit (the Law sets none for club
+friendlies, and the user put international friendlies with them).
+
+The user's choice (2026-11-30): (a) with (a+) "for every fixture with extra time", both (b1) and (b2), and the
+measurement of (c) before any grouping rule. The plan's Phases 5 to 8 follow from it.

@@ -33,6 +33,11 @@ Each phase is one session. Run `/clear` between phases and start the next with:
 - 2026-11-30: consider how substitutions are made (Phase 4).
 - 2026-11-30: the friendly pair and the gap filling apply only while `modern_substitutions` is on, so a game with
   the default options plays and saves as now.
+- 2026-11-30 (after Phase 4): (a) 3 substitution opportunities a side during play, the breaks free, for human and
+  computer, in every fixture that is not a friendly whose substitutes used are more than 3; (a+) unused ones carry
+  into extra time, and every fixture that goes to extra time gives one more substitute and one more opportunity;
+  both (b1) a line in the box on return to the match and (b2) a line on the tactics screen; (c) measure the
+  computer's use first, a grouping rule only if it often runs out. Only while `modern_substitutions` is on.
 
 ## Rules for every phase
 
@@ -97,7 +102,7 @@ Output: the research note, and the rule for the code as a short table (competiti
   the readers of extension rows (as `tests/smoke/subs15_run.py`).
 - Full CTest.
 
-### [ ] Phase 4: how substitutions are made (research only, then the user's choice)
+### [x] Phase 4: how substitutions are made (research only, then the user's choice)
 
 Today only the two counts are enforced (bench, substitutes used, `MATCH_MAN +0x17`). Law 3 also limits how:
 1. Read the 2026/27 Law 3 text and write down the rules that a match of the game can meet: at most 3 substitution
@@ -113,6 +118,41 @@ Today only the two counts are enforced (bench, substitutes used, `MATCH_MAN +0x1
    tactics screen with the opportunities left; (c) the computer groups its substitutions; (d) leave as now.
 Output: a section in the research note; no code until the user chooses. Implementation phases follow from the
 choice.
+
+### [ ] Phase 5: substitution opportunities (code)
+
+From the user's choice after Phase 4 and the research note, section "Phase 4" (read it first; it cites the sites).
+- A per-match count of each side (opportunities used, the clock of the last one), made when a match starts
+  (`init_match` 0x6b7f20 or `MATCH_MAN::init` 0x6db500). Check first that a match in progress is never saved.
+- The rule as a pure function with a ctest: the limit (3; none for a friendly or for substitutes used 3 or fewer;
+  one more after the move to extra time), a break (state `+0x8eb2` 8 with the clock at 0x1ef, 0x3de or 0x483, or the
+  clock 0..1 before kick-off), the same stoppage (the same clock).
+- Count: a fall of `+0x17` outside a break (after `make_substitutions` 0x6e1090 and after the pairs of
+  `apply_changes` 0x8a80d0). With none left outside a break, read `+0x17` as 0 at 0x6e10a1, 0x6d0bff, 0x6d0e2d,
+  0x6cdba2, 0x6d163b and the drag test 0x89cdfe (with the fork's INSNS 0x89ce05).
+- Extra time: at the move to 0x483 (0x6bdc88, 0x6bdd7e) `+0x17` and the limit up by one, never past the unused bench.
+- (b1): "Substitution opportunities left: N" in `build_return_to_match_text` 0x8a8630.
+- A log switch (`RECOMP_MODERN_SUBS_LOG` or a new one): per match and side, each opportunity (minute, players on,
+  break or not, who: human or computer) and the total.
+- Help texts (options.c, options screen), README, CHANGELOG, GLOSSARY ("substitution opportunity").
+
+### [ ] Phase 6: the line on the tactics screen (code)
+
+- (b2): the opportunities left on the match tactics screen (`tactics_screen_build` 0x899ea0), in the normal and
+  widescreen layouts, only for a live match with the limit. Screenshots of both.
+
+### [ ] Phase 7: checks and the measurement
+
+- The gate `tests/smoke/bench_checks.sh` and the same-save checks against `main` with the default options:
+  unchanged. Full CTest.
+- A run with `modern_substitutions` on and `substitutions = 5`: from the log, no side uses more than 3
+  opportunities during play (4 in a match with extra time), breaks not counted, repeatable, no message box. A human
+  match (as `tests/smoke/substitutions_run.py`) with substitutions at half-time and in play: the bench stops being
+  draggable after the third opportunity, the lines show the count.
+- (c) The measurement: how often a computer side ends a match with opportunities used up and substitutes left, and
+  how often it then plays an injury with 10. Report it to the user, who decides on a grouping rule (Phase 8).
+
+### [ ] Phase 8: a grouping rule for the computer (only if the user asks after Phase 7)
 
 ## Progress
 
@@ -219,3 +259,21 @@ choice.
     season_club_ids, season_arg_zones_check, dmg_background).
   - Not checked: whether the season rules (changing_rules on, `apply` in the wraps) give such a stage its parent's
     counts; the plan's runs use changing_rules off. Next: Phase 4.
+- 2026-11-30: Phase 4 done (research only, no code): research note, section "Phase 4".
+  1. Law 3 of 2026/27 (IFAB site, the-players and law-changes/latest, read 2026-11-30): 3 opportunities a side during
+     play where 5 may be used; half-time, the break before extra time and half-time of extra time free; several
+     substitutions in one stoppage are one opportunity; unused ones carry into extra time; a sixth substitute and a
+     fourth opportunity only where the competition allows it. New for 2026/27: senior A friendlies 8 used (11 by
+     agreement) with 3 opportunities (not followed, decision of 2026-11-30), the 10-second rule (no place in the
+     game). Concussion substitutes: no place (no concussions).
+  2. Code: `make_substitutions` 0x6e1090 can bring on all the substitutions left in one call; it has six calls, not
+     two (stoppages 0x6c5854/0x6c59f9 at most every 5 minutes from a random minute 11..60, injury 0x6d0e3f, sending
+     off 0x6cdbbc/0x6cdbfa, queued fouls 0x6d164d; the plan's 0x6d1647 is the `lea` before it), only for sides the
+     computer runs. The human: one return from the tactics screen = one event 0x8a8264..0x8a82b2 and one
+     `apply_substitution` 0x8ac3d0 per pair; the drag test 0x89cde8..0x89ce09. A break: state `+0x8eb2` 8 with the
+     clock at 0x1ef, 0x3de or 0x483 (`period_completed` 0x6bd930). Network: the tactics screen of a joiner runs on
+     the host.
+  3. Options (a) count opportunities, (a+) extra time, (b1) a line in the return box, (b2) a line on the tactics
+     screen, (c) the computer groups, (d) leave as now; recommendation (a) + (a+) + (b1) + the measurement of (c).
+  The user chose (2026-11-30, "Decisions of the user"): (a) + (a+), (b1) and (b2), and the measurement of (c)
+  first; Phases 5 to 8 added. Next: Phase 5.
