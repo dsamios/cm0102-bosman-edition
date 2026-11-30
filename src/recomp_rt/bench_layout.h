@@ -135,6 +135,8 @@ uint32_t rt_bench_record_row(uint32_t engine, uint32_t side, uint32_t slot);
 /* The row of an event's slot in the event log (record +0x57): rt_bench_record_row, or for a slot in the record's
  * extension rows 20 + its index there (win/bench_record.c), else 0xff. */
 uint32_t rt_bench_record_event_row(uint32_t engine, uint32_t side, uint32_t slot);
+/* rt_bench_record_event_row of every slot of a side at once (one pass of the record's order). */
+void rt_bench_record_event_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS]);
 uint32_t rt_bench_record_row_at(uint32_t record, uint32_t side, uint32_t row);
 /* The named slots of a side that have no row of the 20 (the record's extension rows, win/bench_record.c): those who
  * came on, then the unused ones, each in slot order; their count. */

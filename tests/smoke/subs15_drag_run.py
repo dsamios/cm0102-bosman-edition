@@ -87,8 +87,10 @@ def steps(leg):
         + drags(SECOND, "b") + confirm("b", 2) + ["wait label:Resume 4000", "1500 click 45 120"] + END)
 
 
-def play(program, game, folder, out, leg):
-    run = os.path.join(out, leg)
+def play(program, game, folder, run, script, seed="1", switches=None, timeout=1200):
+    """Plays SAVE (from folder) in widescreen with the steps script, in the folder run (user, home, shots), with the
+    log switches and the test switches {name: value}; each dump also as a .png (sips). Shared with
+    tests/smoke/subs15_events_run.py. Returns (exit code or "timeout", stderr, shots folder)."""
     shutil.rmtree(run, ignore_errors=True)
     user, home, shots = (os.path.join(run, d) for d in ("user", "home", "shots"))
     for d in (user, home, shots):
@@ -98,16 +100,15 @@ def play(program, game, folder, out, leg):
     env = dict(os.environ, HOME=home, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", RECOMP_NO_BOX="1",
                RECOMP_SCREEN_LOG="1", RECOMP_USER_DIR=user, RECOMP_FIXED_CLOCK="1", RECOMP_SCRIPT_SOFT_WAIT="1",
                RECOMP_BENCH_RECORD_LOG="1", RECOMP_SUBS15_LOG="1",
-               RECOMP_SCRIPT="; ".join(smoke_run.scaled_steps("widescreen", shots, steps(leg))))
+               RECOMP_SCRIPT="; ".join(smoke_run.scaled_steps("widescreen", shots, script)))
     for key in ("RECOMP_BENCH_LAYOUT", "RECOMP_BENCH_UI_NAMED", "RECOMP_BENCH_FIXTURE_BENCH", "RECOMP_SUBS15_FORCE"):
         env.pop(key, None)
-    if leg == "fog":
-        env["RECOMP_SUBS15_FORCE"] = "5"
+    env.update(switches or {})
     log = os.path.join(run, "stderr.txt")
     with open(log, "wb") as f:
         try:
-            code = subprocess.run([program, "--game", game, "-seed", "1"], env=env, stdout=subprocess.DEVNULL,
-                                  stderr=f, timeout=1200).returncode
+            code = subprocess.run([program, "--game", game, "-seed", str(seed)], env=env, stdout=subprocess.DEVNULL,
+                                  stderr=f, timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
     err = open(log, encoding="latin-1").read()
@@ -116,6 +117,11 @@ def play(program, game, folder, out, leg):
             subprocess.run(["sips", "-s", "format", "png", os.path.join(shots, f), "--out",
                             os.path.join(shots, f[:-4] + ".png")], capture_output=True)
     return code, err, shots
+
+
+def play_leg(program, game, folder, out, leg):
+    switches = {"RECOMP_SUBS15_FORCE": "5"} if leg == "fog" else {}
+    return play(program, game, folder, os.path.join(out, leg), steps(leg), switches=switches)
 
 
 def verdict(leg, code, err):
@@ -159,7 +165,7 @@ def main(argv):
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         legs = ("drag", "fog")
-        for leg, (code, err, shots) in zip(legs, pool.map(lambda n: play(program, game, folder, out, n), legs)):
+        for leg, (code, err, shots) in zip(legs, pool.map(lambda n: play_leg(program, game, folder, out, n), legs)):
             checks, summary = verdict(leg, code, err)
             bad = [k for k, ok in checks.items() if not ok]
             failed += bool(bad)

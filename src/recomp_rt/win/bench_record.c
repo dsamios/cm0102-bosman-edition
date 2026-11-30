@@ -500,13 +500,16 @@ void rt_bench_record_fill_extension(uint32_t engine, uint32_t record)
         SlotMap map;
         memset(&map, 0xff, sizeof map);
         uint32_t all = rt_bench_rows_for_engine(engine);
-        for (uint32_t side = 0; side < 2; side++)
+        for (uint32_t side = 0; side < 2; side++) {
+            uint8_t event_rows[BENCH_ENGINE_ROWS];
+            rt_bench_record_event_rows(engine, side, event_rows);
             for (uint32_t slot = 0; slot < all && slot < MAP_SLOTS; slot++) {
                 uint32_t staff = rd32(g_mem, rt_bench_match_player(engine, (int32_t)side, (int32_t)slot) + 0x69);
                 if (!staff) continue;
-                map.row[side][slot] = (uint8_t)rt_bench_record_event_row(engine, side, slot);
+                map.row[side][slot] = event_rows[slot];
                 map.staff[side][slot] = rd32(g_mem, staff);
             }
+        }
         if (rt_bench_subs15_log_on()) log_events(engine, &map);
         live_put(record, n, (const uint8_t (*)[EXTRA][ROW])rows, &map);
         if (log_on())

@@ -27,8 +27,6 @@ import collections
 import concurrent.futures
 import os
 import re
-import shutil
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,20 +36,14 @@ import bench_drag_run as drag  # noqa: E402
 import fixtures  # noqa: E402
 import smoke_run  # noqa: E402
 import subs15_drag_run as subs  # noqa: E402
+import subs15_run  # noqa: E402
 
 SCREENS = [("ov", "185 97"), ("report", "703 97"), ("latest", "445 527"), ("ratings", "307 527"), ("ov2", "185 97")]
 RECORD = re.compile(r"recomp: subs15: record ([0-9a-f]{8}) fixture word \w+ side (\d): (\d+) came on, rows([ \d]*)")
 EVENT = re.compile(r"recomp: subs15: event code (\w+) side (\d) slot (\d+) row (\d+) staff (-?\d+)")
 NAME = re.compile(r"recomp: subs15: event name (\S+) side (\d) row (\d+) staff (-?\d+)")
 MAPPED = re.compile(r"recomp: subs15: commentary (\S+) side (\d) slot (\d+) row (\d+) staff (-?\d+), slot staff (-?\d+)")
-# The codes fill_match_record 0x729ff0 logs, by kind (research doc, "Event readers"; logged_code in bench_engine.c).
-KINDS = [("goal", 0x1fcc, 0x1fcc), ("goal", 0x2013, 0x201b), ("goal", 0x2114, 0x2114), ("own goal", 0x1fcd, 0x1fcd),
-         ("missed penalty", 0x1fce, 0x1fce), ("penalty", 0x1fcf, 0x1fcf), ("sent off", 0x1ff5, 0x1ff8),
-         ("injured", 0x1f56, 0x1f57), ("shoot-out", 0x2000, 0x2000), ("shoot-out", 0x2008, 0x2008)]
-
-
-def kind(code):
-    return next((name for name, low, high in KINDS if low <= code <= high), None)
+kind = subs15_run.kind          # the kind of a logged event code
 
 
 def tabs(tag, t=1500):
@@ -87,32 +79,9 @@ def steps():
 
 
 def play(program, game, folder, out, seed):
-    run = os.path.join(out, f"seed{seed}")
-    shutil.rmtree(run, ignore_errors=True)
-    user, home, shots = (os.path.join(run, d) for d in ("user", "home", "shots"))
-    for d in (user, home, shots):
-        os.makedirs(d)
-    shutil.copyfile(os.path.join(folder, subs.SAVE), os.path.join(user, subs.SAVE))
-    fixtures.write_settings(user, "widescreen", [("bench_size", "9")])
-    env = dict(os.environ, HOME=home, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", RECOMP_NO_BOX="1",
-               RECOMP_SCREEN_LOG="1", RECOMP_USER_DIR=user, RECOMP_FIXED_CLOCK="1", RECOMP_SCRIPT_SOFT_WAIT="1",
-               RECOMP_BENCH_RECORD_LOG="1", RECOMP_SUBS15_LOG="1", RECOMP_SUBS15_FORCE="5",
-               RECOMP_SUBS15_EVENTS_OUT="1",
-               RECOMP_SCRIPT="; ".join(smoke_run.scaled_steps("widescreen", shots, steps())))
-    for key in ("RECOMP_BENCH_LAYOUT", "RECOMP_BENCH_UI_NAMED", "RECOMP_BENCH_FIXTURE_BENCH"):
-        env.pop(key, None)
-    log = os.path.join(run, "stderr.txt")
-    with open(log, "wb") as f:
-        try:
-            code = subprocess.run([program, "--game", game, "-seed", str(seed)], env=env, stdout=subprocess.DEVNULL,
-                                  stderr=f, timeout=1500).returncode
-        except subprocess.TimeoutExpired:
-            code = "timeout"
-    for name in sorted(os.listdir(shots)):
-        if name.endswith(".bmp") and shutil.which("sips"):
-            subprocess.run(["sips", "-s", "format", "png", os.path.join(shots, name), "--out",
-                            os.path.join(shots, name[:-4] + ".png")], capture_output=True)
-    return code, open(log, encoding="latin-1").read()
+    code, err, _shots = subs.play(program, game, folder, os.path.join(out, f"seed{seed}"), steps(), seed=seed,
+                                  switches={"RECOMP_SUBS15_FORCE": "5", "RECOMP_SUBS15_EVENTS_OUT": "1"}, timeout=1500)
+    return code, err
 
 
 def verdict(code, err):

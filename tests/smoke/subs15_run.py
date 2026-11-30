@@ -87,10 +87,16 @@ COMMENTARY = re.compile(r'recomp: subs15: commentary ([a-z ]+) side (\d) slot (\
                         r'slot staff (-?\d+)')
 
 
-def logged_code(code):
-    """The engine event codes fill_match_record 0x729ff0 logs (bench_engine.c logged_code)."""
-    return (code in (0x1f56, 0x1f57, 0x2000, 0x2008, 0x2114) or 0x1fcc <= code <= 0x1fcf or 0x1ff5 <= code <= 0x1ff8
-            or 0x2013 <= code <= 0x201b)
+# The engine event codes fill_match_record 0x729ff0 logs, by kind (research doc, "Event readers"; the C copy is
+# logged_code in bench_engine.c). tests/smoke/subs15_events_run.py uses them too.
+KINDS = [("goal", 0x1fcc, 0x1fcc), ("goal", 0x2013, 0x201b), ("goal", 0x2114, 0x2114), ("own goal", 0x1fcd, 0x1fcd),
+         ("missed penalty", 0x1fce, 0x1fce), ("penalty", 0x1fcf, 0x1fcf), ("sent off", 0x1ff5, 0x1ff8),
+         ("injured", 0x1f56, 0x1f57), ("shoot-out", 0x2000, 0x2000), ("shoot-out", 0x2008, 0x2008)]
+
+
+def kind(code):
+    """The kind of a logged event code, None for a code the record does not log."""
+    return next((name for name, low, high in KINDS if low <= code <= high), None)
 
 
 def event_readers(text):
@@ -106,7 +112,7 @@ def event_readers(text):
     for site, _side, _slot, _row, staff, slot_staff in COMMENTARY.findall(text):
         mapped[site] = mapped.get(site, 0) + 1
         other += slot_staff != '-1' and staff != slot_staff      # -1: a map from a loaded save (no staff)
-    logged = len({e for e in EVENT.findall(text) if logged_code(int(e[0], 16))})
+    logged = len({e for e in EVENT.findall(text) if kind(int(e[0], 16))})
     return len(events), names, wrong, mapped, other, logged
 
 

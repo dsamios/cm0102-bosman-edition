@@ -144,8 +144,6 @@ static int logged_code(int code)
         || code == 0x2000 || code == 0x2008 || (code >= 0x2013 && code <= 0x201b) || code == 0x2114;
 }
 
-/* An event of the slot in the engine's commentary list (14-byte entries at +0x720; slot +5, side +6 != 0); with
- * logged_only only one the record's log keeps. Substitutions are in the list (code 0x1f5b) but not in the log. */
 uint32_t rt_bench_engine_event(uint32_t engine, uint32_t k)
 {
     uint32_t list = rd32(g_mem, engine + EVENTS);
@@ -153,6 +151,8 @@ uint32_t rt_bench_engine_event(uint32_t engine, uint32_t k)
     return list + 0x720 + k * 14;
 }
 
+/* An event of the slot in the engine's commentary list (14-byte entries at +0x720; slot +5, side +6 != 0); with
+ * logged_only only one the record's log keeps. Substitutions are in the list (code 0x1f5b) but not in the log. */
 static int has_event(uint32_t engine, uint32_t side, uint32_t slot, int logged_only)
 {
     for (uint32_t k = 0, e; (e = rt_bench_engine_event(engine, k)) != 0; k++)
@@ -223,25 +223,13 @@ uint32_t rt_bench_record_row(uint32_t engine, uint32_t side, uint32_t slot)
     return 0xff;
 }
 
-
-uint32_t rt_bench_record_event_row(uint32_t engine, uint32_t side, uint32_t slot)
-{
-    uint32_t row = rt_bench_record_row(engine, side, slot);
-    if (row != 0xff || slot >= BENCH_ENGINE_ROWS) return row;
-    uint8_t slots[BENCH_EXTENSION_ROWS];
-    uint32_t n = rt_bench_record_extension_slots(engine, side, slots);
-    for (uint32_t k = 0; k < n; k++)
-        if (slots[k] == slot) return BENCH_LEGACY_PLAYERS + k;
-    return 0xff;
-}
-
 /* The named slots of a side that have no row in the 20-row record (win/bench_record.c stores them in the
  * record's extension rows): the substitutes who came on (more than 9 came on), then the unused ones, each in slot
- * order; at most 6, 0 when the side shows its slots as they are. */
-uint32_t rt_bench_record_extension_slots(uint32_t engine, uint32_t side, uint8_t slots[BENCH_EXTENSION_ROWS])
+ * order; at most 6. order is the side's record_order. */
+static uint32_t extension_slots(uint32_t engine, uint32_t side, const uint8_t order[BENCH_LEGACY_PLAYERS],
+                                uint8_t slots[BENCH_EXTENSION_ROWS])
 {
-    uint8_t order[BENCH_LEGACY_PLAYERS], shown[BENCH_ENGINE_ROWS] = {0};
-    if (!record_order(engine, side, order)) return 0;
+    uint8_t shown[BENCH_ENGINE_ROWS] = {0};
     for (uint32_t row = 0; row < BENCH_LEGACY_PLAYERS; row++)
         if (order[row] < BENCH_ENGINE_ROWS) shown[order[row]] = 1;
     uint32_t n = 0, rows = rt_bench_rows_for_engine(engine);
@@ -251,6 +239,36 @@ uint32_t rt_bench_record_extension_slots(uint32_t engine, uint32_t side, uint8_t
             if (!shown[s] && rd32(g_mem, p + 0x69) && came_on(engine, side, p) == (pass == 0)) slots[n++] = (uint8_t)s;
         }
     return n;
+}
+
+/* 0 when the side shows its slots as they are. */
+uint32_t rt_bench_record_extension_slots(uint32_t engine, uint32_t side, uint8_t slots[BENCH_EXTENSION_ROWS])
+{
+    uint8_t order[BENCH_LEGACY_PLAYERS];
+    return record_order(engine, side, order) ? extension_slots(engine, side, order, slots) : 0;
+}
+
+/* rows[slot] = rt_bench_record_event_row of each slot of the side, from one record_order. */
+void rt_bench_record_event_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS])
+{
+    uint8_t order[BENCH_LEGACY_PLAYERS], slots[BENCH_EXTENSION_ROWS];
+    if (!record_order(engine, side, order)) {
+        for (uint32_t s = 0; s < BENCH_ENGINE_ROWS; s++) rows[s] = (uint8_t)s;
+        return;
+    }
+    memset(rows, 0xff, BENCH_ENGINE_ROWS);
+    for (uint32_t row = BENCH_LEGACY_PLAYERS; row-- > 0;)          /* the first row of a slot, as rt_bench_record_row */
+        if (order[row] < BENCH_ENGINE_ROWS && order[row] != EMPTY_SLOT) rows[order[row]] = (uint8_t)row;
+    uint32_t n = extension_slots(engine, side, order, slots);
+    for (uint32_t k = 0; k < n; k++) rows[slots[k]] = (uint8_t)(BENCH_LEGACY_PLAYERS + k);
+}
+
+uint32_t rt_bench_record_event_row(uint32_t engine, uint32_t side, uint32_t slot)
+{
+    uint8_t rows[BENCH_ENGINE_ROWS];
+    if (slot >= BENCH_ENGINE_ROWS) return slot;
+    rt_bench_record_event_rows(engine, side, rows);
+    return rows[slot];
 }
 
 /* ---- the unrolled walks ---- */
@@ -406,10 +424,11 @@ void rt_bench_subs15_force_picks(uint32_t at)
 uint32_t rt_bench_came_on_rows(uint32_t engine, uint32_t side, uint8_t rows[BENCH_ENGINE_ROWS])
 {
     uint32_t n = 0, all = rt_bench_rows_for_engine(engine);
+    uint8_t event_rows[BENCH_ENGINE_ROWS];
+    if (side < 2) rt_bench_record_event_rows(engine, side, event_rows);
     for (uint32_t s = 11; s < all && side < 2; s++) {
         uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
-        if (rd32(g_mem, p + 0x69) && came_on(engine, side, p))
-            rows[n++] = (uint8_t)rt_bench_record_event_row(engine, side, s);
+        if (rd32(g_mem, p + 0x69) && came_on(engine, side, p)) rows[n++] = event_rows[s];
     }
     return n;
 }
