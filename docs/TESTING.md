@@ -133,6 +133,22 @@ A save holds at most 999 parts. The game keeps a temporary file for each season,
 
 Every game keeps the club records history and the fixtures of the last 50 seasons (open item 192), so a game with all nations stays below 4 GB to 2300. `tests/seasons/history_trim_run.py` loads a Tier A save of July 2061 and plays one season. Each club's list must then hold at most 50 seasons in order, the history file may grow only for clubs with fewer than 50, the Club History list of every club must build, and the save must hold the fixtures of the last 50 years and no older ones. The check runs at the merge of a change to these files. The same-save run `history-keep-all` turns the trim off.
 
+## Bench of 15 and up to 15 substitutions
+
+The options `bench_size` and `substitutions` let a side name up to 15 substitutes and bring on up to 15. A match record keeps 20 rows a side, so the players past them go to extension rows (rows 20 to 25), and every reader of a played match walks them (`docs/specs/2026-11-27-subs-15-plan.md`).
+
+The gate is `tests/smoke/bench_checks.sh BUILD GAME SAVE REFERENCE`, with the pre-bench program as the reference. It runs at each change of the bench or substitution code and before each merge of it. It has 15 steps, among them:
+- `same-save`: with the options at their defaults, the save equals the reference program's.
+- `layout-trace`: the same new game with the bench layouts off and on makes the same calls of the random function, call for call, in 8 days.
+- `option-15` and `record-play`: the bench of 15 for 14 days, repeatable, with extension rows kept across a save and a load.
+- `subs15`: 14 days with both options at 15. The test switch `RECOMP_SUBS15_FORCE=5` makes the computer bring on up to 5 unused substitutes at a time, so sides bring on 12 or more. Every reader must log a player from an extension row (`RECOMP_SUBS15_LOG`), no reader may take an unused substitute, and both runs must save the same game.
+
+The pass rule is every step ok. `tests/smoke/subs15_run.py --mode widescreen` plays the `subs15` step in the other mode, and `--days 330` plays a season.
+
+Two checks play a watched match in real time, so they run by hand and stay out of the gate. They load `prematch15s.sav` (`fixtures.py make-prematch --set bench_size=15 --set substitutions=15`) and run in widescreen only:
+- `tests/smoke/subs15_drag_run.py`: the tactics screen brings on at most 9 a visit and a 10th in the next visit, and the fog of war shows the other side's extension rows.
+- `tests/smoke/subs15_events_run.py`: with `RECOMP_SUBS15_EVENTS_OUT=1`, goals, cards and injuries of players in extension rows show in Match Overview, Latest Scores, Player Ratings and the match report. A seed can play another match from run to run, so the check passes when some seed shows such an event.
+
 ## Screen sweeps and smoke screenshots
 
 The screen sweep opens the tables, results, fixtures, schedule and history of every competition, once each season. The data sweep reads each competition from memory at the start and end of each season. It looks for dates outside the season and for empty tables where the rules give clubs. The scripts are `tests/seasons/screen_sweep_run.py` and `tests/seasons/data_sweep_run.py`. They run at each release.
