@@ -98,7 +98,8 @@ match that is not a friendly (B and Under 21 internationals count as friendlies)
 moments during play. Several substitutes brought on together are one opportunity, and substitutions at half-time,
 before extra time and at half-time of extra time use none. A match that goes to extra time gives each team one more
 substitute and one more opportunity, and unused opportunities carry into extra time. When a team has none left, its
-bench players cannot be dragged on until the next break. The box on return to the match shows how many are left.
+bench players cannot be dragged on until the next break. The box on return to the match shows how many are left, and
+the tactics screen shows "Opportunities left" beside the formation.
 This applies to computer teams and to yours.
 
 ```ini

@@ -263,3 +263,61 @@ RT_WRAP(006b97a0, engine_free_subs)
     }
     o_006b97a0();
 }
+
+/* --- The line on the tactics screen (b2): "Opportunities left: N", left of the formation heading. --- */
+
+#define SCREENS 0xb74450u           /* the screen manager (columns.c, compare.c): the display of each channel */
+#define CHANNEL 0x382au             /* word: the current channel */
+#define CHANNEL_DISPLAYS 0x7fcu     /* pointer per channel, a channel's stride 0x300 (0x803f30, 0x804100) */
+#define DISPLAY_STRIDE 0x300u
+#define WIDGET_CREATE 0x55f990u     /* Display::add_item, thiscall, 18 arguments */
+#define TACTICS_SIDE 0xde9u         /* the side of the tactics screen, int8 (apply_changes 0x8a8279) */
+#define LINE_X1 110                 /* 800x600 numbers; the widget create scales them. The heading row of the list, left of */
+#define LINE_Y1 108                 /* the formation (4-4-2): in widescreen and classic the formation starts at x 261 */
+#define LINE_X2 250
+#define LINE_Y2 134
+#define LINE_FONT 1
+#define LINE_FLAGS 1                /* left */
+#define LINE_TEXT 0xaebde8u         /* the text colour of the squad list's cells (best_xi.c LIST_TEXT) */
+#define LINE_ROOM 40
+
+static uint32_t line_text;          /* a game-memory buffer for the text, made once */
+
+static uint32_t call_this(uint32_t fn, uint32_t self, int n, const uint32_t *args)
+{
+    Cpu saved = cpu;
+    cpu.ecx = self;
+    uint32_t r = rt_callback(fn, n, args);
+    cpu = saved;
+    return r;
+}
+
+/* The current channel's display: the screen manager's pointer for the channel (0x804100 reads it so). */
+static uint32_t current_display(void)
+{
+    uint32_t channel = (uint32_t)(int32_t)(int16_t)rd16(g_mem, SCREENS + CHANNEL);
+    return rd32(g_mem, SCREENS + CHANNEL_DISPLAYS + channel * DISPLAY_STRIDE);
+}
+
+/* Tactics_Screen (the builder's this, 0x899ea0): the engine at +4 and the side at +0xde9. Called after the screen is
+ * built (columns.c). With a live match whose side has a limit, one text item of the screen's display: the
+ * opportunities left now. The count is the one at the build: a substitution queued now counts on return (0x8a8630). */
+void rt_subs_opp_tactics_line(uint32_t screen)
+{
+    if (!readable(screen)) return;
+    Match *m = match_of(rd32(g_mem, screen + 4));
+    int side = (int8_t)rd8(g_mem, screen + TACTICS_SIDE);
+    if (!m || (side != 0 && side != 1) || !m->side[side].limit) return;
+    uint32_t display = current_display();
+    if (!readable(display)) return;
+    if (!line_text) line_text = rt_alloc_str("Opportunities left: 00                ");
+    int left = subs_opp_left(&m->side[side]);
+    char text[LINE_ROOM];
+    snprintf(text, sizeof text, "Opportunities left: %d", left);
+    win_put_str(line_text, text, LINE_ROOM);
+    uint32_t w[18] = {2, LINE_X1, LINE_Y1, LINE_X2, LINE_Y2, 0, 0, 0, 0, 0, LINE_FLAGS, LINE_FONT, LINE_TEXT,
+                      line_text, 0, 0, 0, 0xffffffffu};
+    call_this(WIDGET_CREATE, display, 18, w);
+    if (logging())
+        fprintf(stderr, "recomp: subs opportunity: tactics line, side %d, %d left\n", side, left);
+}

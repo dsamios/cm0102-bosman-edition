@@ -136,7 +136,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
   break or not, who: human or computer) and the total.
 - Help texts (options.c, options screen), README, CHANGELOG, GLOSSARY ("substitution opportunity").
 
-### [ ] Phase 6: the line on the tactics screen (code)
+### [x] Phase 6: the line on the tactics screen (code)
 
 - (b2): the opportunities left on the match tactics screen (`tactics_screen_build` 0x899ea0), in the normal and
   widescreen layouts, only for a live match with the limit. Screenshots of both.
@@ -315,3 +315,24 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
     drives the options screen), so the human count, the drag test and the box line have not run; the measurement
     without forced substitutions.
   Next: Phase 6.
+- 2026-11-30: Phase 6 done (code, not committed). Build `build-modern`; facts in the research note, section "Phase 6".
+  - The line: `rt_subs_opp_tactics_line` (match_subs.c), called from the wrap of `tactics_screen_build` 0x899ea0
+    (columns.c) with the screen = slot 0 of the current node (`node_slot(0)`; the builder reads it first, 0x899fed..0x89a040;
+    ecx is not the screen at entry). One text item of the current display (`Display::add_item` 0x55f990, 18 arguments),
+    at 800x600 x 110..250, y 108..134: the heading row, left of the formation. Text "Opportunities left: N" (the full
+    "Substitution opportunities left: N" clipped in classic: the box is 142 pixels, the text 174). Only for a live match
+    with a limit (side 0 or 1 at screen +0xde9); with the option off nothing is added.
+  - Screenshots (job folder, not committed; they show the original's graphics): widescreen
+    `$JOB/v6-widescreen/shots/3-tactics.png` and classic `$JOB/v6-classic/shots/3-tactics.png` (job folder
+    /Users/dsamios/.claude/jobs/cc583ca3/tmp). Both show "Opportunities left: 3" with the 4-4-2 heading unclipped.
+  - Default options: the tactics screen of the new build is byte-identical to `main` (build-subs-8, same save, widescreen,
+    `cmp` of 3-tactics.bmp and the proceed screen 2b-proceed.bmp); no line logged.
+  - Checks: full CTest of `build-modern` (`ctest -j6`): 146 tests, all pass but the 4 that skip themselves.
+  - Runs: a live match (prematch15m.sav, Arsenal v W.B.A., `modern_substitutions = on`, `substitutions = 5`, bench 9),
+    the tactics screen 4 s after kick-off in both modes: the line shows 3 (no opportunity used yet), one log line
+    "tactics line, side 0, 3 left".
+  - Not checked: the count after opportunities are used (it reads 3 at the open, so a screen reopened after a
+    substitution should show 2; the same code path, not run), the line during a break, the line for the away side
+    of a human match (the screen's side), a network joiner. The count is the one at the screen's build: a substitution
+    queued on the screen counts only on return, as the box does.
+  Next: Phase 7.

@@ -429,3 +429,29 @@ Read in the clean 3.9.68 cm0102.exe with `tools/research/orig.py`; the code is `
 - Not read: whether the clock moves while the state is 8 between half-time and the kick-off. The break test needs
   the clock to stay at the end of the period; the log of Phase 7 shows whether substitutions in the half-time box are
   logged as "break".
+
+## Phase 6: facts read for the tactics line (2026-11-30)
+
+Read in the clean 3.9.68 cm0102.exe with `tools/research/orig.py`; the code is `src/recomp_rt/win/match_subs.c`
+(`rt_subs_opp_tactics_line`) and the wrap `tactics_build` in `src/recomp_rt/win/columns.c`.
+
+- **The screen object is node slot 0.** The builder `tactics_screen_build` 0x899ea0 has no argument and its ecx is
+  not the screen at entry (the runtime wrap saw an unreadable value). It reads slot 0 of the current screen node
+  first, `ScreenManager::get_screen_param(0)` 0x7ff010 called at 0x899fed..0x89a03b, and keeps it in edi (0x89a040,
+  0x89a049). The wrap reads the same slot after the original build (`node_slot(0)`, columns.c). The object is the
+  Tactics_Screen of the constructor 0x8a7440 (called from 0x899b67, 0x89a0cc, 0x89f7ca). Checked at run time: slot 0
+  holds the screen whose +4 is the live engine, and +0xde9 is side 0 (the human's side).
+- **Where the line goes.** A free text item is added to the current channel's display with `Display::add_item`
+  0x55f990 (18 arguments, the same pattern as `text_at` in compare.c and `item` in best_xi.c). The display is
+  `[SCREENS + 0x7fc + channel * 0x300]` with the channel at `[SCREENS + 0x382a]` (0x804100, 0x803f30 read it so);
+  `SCREENS` is 0xb74450. Coordinates are 800x600 numbers, scaled by the widget create wrapper.
+  Position: the heading row of the list, left of the formation name ("4-4-2", centred at x 261..289 in 800x600
+  numbers): rectangle x 110..250, y 108..134. A wider rectangle clipped the text in classic mode (the text is 174
+  pixels, the box 142); the text "Substitution opportunities left: N" is too wide for the space left of the formation,
+  so the line reads "Opportunities left: N" (both layouts checked on screen: `build-modern` runs of 2026-11-30).
+- **What it shows.** `subs_opp_left` (the used count against the limit), at the build. A substitution queued in the
+  screen counts on return (0x8a8630, the box of Phase 5), so the number is the one at the open of the screen. Only
+  for a live match with a limit (`match_of` on the engine, side 0 or 1, `limit` above 0); with the option off no
+  engine is followed and the line is not added.
+- **Default options.** The tactics screen of the new build is byte-identical to `main`'s (build-subs-8) with the
+  option off (same save, `tac_run` at widescreen, `cmp` of 3-tactics.bmp).
