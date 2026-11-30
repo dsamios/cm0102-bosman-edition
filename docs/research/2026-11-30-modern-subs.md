@@ -389,3 +389,43 @@ friendlies, and the user put international friendlies with them).
 
 The user's choice (2026-11-30): (a) with (a+) "for every fixture with extra time", both (b1) and (b2), and the
 measurement of (c) before any grouping rule. The plan's Phases 5 to 8 follow from it.
+
+## Phase 5: facts read for the code (2026-11-30)
+
+Read in the clean 3.9.68 cm0102.exe with `tools/research/orig.py`; the code is `src/recomp_rt/win/match_subs.c`,
+`subs_opportunity.c` and `tools/recomp/subs_opportunity.py`.
+
+- **A match in progress is never saved.** `open_match_screen` 0x718aa0 pushes the match screen with flag 1
+  (`push 1` at 0x718acd, push 0x7fe4a0 at 0x718adf: key, build 0x718e90, input 0x71a240, flag, leave 0x71b120).
+  Both save paths of `menubar_handle_command` 0x7615d0 call `ScreenManager::count_flagged_screens` 0x803d50 first:
+  the autosave skips the save when it is not 0 (0x7616d8..0x7616e0, save at 0x7617d8), and Save Game shows "Unable To
+  Save" (0x99081c) instead (0x762714..0x76274d, save at 0x76276a). The third caller of `save_game_data` 0x82e430 is
+  `create_game_from_setup_file` 0x827110 (0x827b71), before any match. Background matches are played inside one call
+  of the day's pass. So a count kept in host memory for the life of an engine is enough.
+- **MATCH_MAN fields.** `MATCH_MAN::init` 0x6db500 (called on engine +0x9032 at 0x6b8866 and +0x9102 at 0x6b89b9, the
+  engine pushed as the first argument) sets +0x23 to the side's first match player (0x6db76e) and +0x17 to the
+  substitutes used of the fixture, at most the bench (0x6dbac0..0x6dbaed). `make_substitutions` reads the fixture at
+  +0x37 and walks the bench rows from +0x23 + 11 * 0x1be to 11 + the fixture's bench (0x6e11f4..0x6e123d), unused
+  when row +0x19 is 0xff; it lowers +0x17 at 0x6e1500..0x6e1509.
+- **The readers of +0x17.** `orig.py scan 9049` gives the engine-relative reads 0x6cdba2, 0x6d0bff, 0x6d0e2d,
+  0x6d163b, 0x89cdfe and the write 0x8ac520/0x8ac530 (apply_substitution); 0x6e10a1 and 0x6e1500 read it through the
+  MATCH_MAN pointer. The other `[reg + 0x17]` reads of the engine and match screens (0x6e199b, 0x6e878c, 0x6d1dba,
+  0x6deed4, 0x71f3ac, ...) are player fields (they go to 0x544410, or copy a player record), not MATCH_MAN.
+- **The tactics screen in a match.** `apply_changes` 0x8a80d0 (thiscall, `ret` at 0x8a80e6 and 0x8a832c, no
+  arguments) has the engine at screen +4 (0x8a8259, the event at 0x8a82ac) and the side at +0xde9 (0x8a8279); the drag
+  test has the engine in ecx from `[edi + 4]` (0x89cdda). Callers: 0x8a007b, 0x8a2b07 (`tactics_screen_handle_event`
+  0x89f710), 0x8a2d85; `apply_substitution` 0x8ac3d0 is called only from 0x8a82da.
+- **The box on return to the match.** `build_return_to_match_text` 0x8a8630 (frame 0x3a74, from 0x8a2a97) builds the
+  text at [esp+0x1374]: the queued substitutions (0x8a8657..0x8a8933: "You have made <n> substitutions." 0xa8c6a8 for
+  more than 3, else a line each, 0xa8c64c), then the captain (0xa16fec) and set piece takers (0xa8c5ec, 0xa8c594),
+  paragraphs joined by "\n\n" (0x9ed918). It shows the box (0x4ae660 at 0x8a8e9e) only when the text is not empty
+  (0x8a8df6..0x8a8dff). 0x8a8939 is the first instruction after the substitution lines.
+- **Quick matches.** `quick_simulate_match` 0x6beeb0 sets the clock to 0 (0x6beec8) and counts it in minutes
+  (`cmp clock, 0x3c` at 0x6bf76c, `inc` at 0x6bfe01); the state is not read there. So a quick match has no break:
+  `subs_opp_break` takes the engine's quick byte (+0, 0x6b85ec..0x6b8604).
+- **The fixture's competition** is the record at fixture +0x14 (`process_friendly_reply` puts `[Friendly+4]` there,
+  0x5c6166..0x5c616b), so the friendly test at match time is `Friendly::is_friendly_competition` on that record
+  (`rt_subs_friendly_record`, season_kind_subs.c).
+- Not read: whether the clock moves while the state is 8 between half-time and the kick-off. The break test needs
+  the clock to stay at the end of the period; the log of Phase 7 shows whether substitutions in the half-time box are
+  logged as "break".

@@ -93,6 +93,14 @@ bench**, 15 and 15 unless you change them (Competition keeps the game's 9). Thes
 2026/27 subs rules is On. This requires the rules table at `Seasons/rules.tsv`
 in the game folder (included in packaged releases).
 
+With 2026/27 subs rules On, a match also follows the 2026/27 rule on **substitution opportunities**: in a
+match that is not a friendly (B and Under 21 internationals count as friendlies), a team that may use more than 3 substitutes may bring them on at no more than 3
+moments during play. Several substitutes brought on together are one opportunity, and substitutions at half-time,
+before extra time and at half-time of extra time use none. A match that goes to extra time gives each team one more
+substitute and one more opportunity, and unused opportunities carry into extra time. When a team has none left, its
+bench players cannot be dragged on until the next break. The box on return to the match shows how many are left.
+This applies to computer teams and to yours.
+
 ```ini
 modern_substitutions = on
 friendly_substitutions = 15

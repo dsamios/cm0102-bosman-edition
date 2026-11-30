@@ -511,6 +511,10 @@ if(NOT WIN32)
     add_executable(subs_choice_test tests/recomp/test_subs_choice.c src/recomp_rt/win/subs_choice.c)
     target_include_directories(subs_choice_test PRIVATE src/recomp_rt/win)
     add_test(NAME subs_choice COMMAND subs_choice_test)
+    # Substitution opportunities: the limit, breaks, the same stoppage, extra time (modern subs plan, Phase 5).
+    add_executable(subs_opportunity_test tests/recomp/test_subs_opportunity.c src/recomp_rt/win/subs_opportunity.c)
+    target_include_directories(subs_opportunity_test PRIVATE src/recomp_rt/win)
+    add_test(NAME subs_opportunity COMMAND subs_opportunity_test)
     # The club cup editions after the rules table (0.6.2 slice 9a): every year to 2301, the Club World Cup every 4.
     add_executable(season_club_editions_test tests/seasons/test_season_club_editions.c
         src/recomp_rt/win/season_club_editions.c src/recomp_rt/win/season_rules.c src/recomp_rt/host/posix.c

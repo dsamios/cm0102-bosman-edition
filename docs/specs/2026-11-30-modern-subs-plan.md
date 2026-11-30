@@ -119,7 +119,7 @@ Today only the two counts are enforced (bench, substitutes used, `MATCH_MAN +0x1
 Output: a section in the research note; no code until the user chooses. Implementation phases follow from the
 choice.
 
-### [ ] Phase 5: substitution opportunities (code)
+### [x] Phase 5: substitution opportunities (code)
 
 From the user's choice after Phase 4 and the research note, section "Phase 4" (read it first; it cites the sites).
 - A per-match count of each side (opportunities used, the clock of the last one), made when a match starts
@@ -277,3 +277,41 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
      screen, (c) the computer groups, (d) leave as now; recommendation (a) + (a+) + (b1) + the measurement of (c).
   The user chose (2026-11-30, "Decisions of the user"): (a) + (a+), (b1) and (b2), and the measurement of (c)
   first; Phases 5 to 8 added. Next: Phase 5.
+- 2026-11-30: Phase 5 done (code, not committed). Build `build-modern`; facts read in the original are in the research
+  note, section "Phase 5".
+  - A match in progress is never saved: the match screen is a flagged screen (0x718acd), and the autosave
+    (0x7616d8) and Save Game (0x762714, "Unable To Save") refuse while one is open. So the count lives in host memory
+    for the life of an engine (`src/recomp_rt/win/match_subs.c`): a slot per engine, taken in the wrap of
+    `init_match` 0x6b7f20 (season_match_grid.c calls `rt_subs_opp_match_start`), freed by a new wrap of the
+    destructor 0x6b97a0. With `modern_substitutions` off no slot is taken and every hook gives the original's value.
+  - The rule is the pure `src/recomp_rt/win/subs_opportunity.c` (limit, break, same stoppage, extra time), CTest
+    `subs_opportunity` (new, 57,989 checks). Limit 3, none for a friendly or for substitutes used 3 or fewer. A break:
+    state 8 with the clock 0..1, 0x1ef, 0x3de or 0x483, never in a quick match (`quick_simulate_match` counts the clock
+    in minutes, 0x6beec8, 0x6bfe01).
+  - Decision taken in this phase (to confirm with the user): a 'B' or Under 21 International (records `[0x9cf794]`,
+    `[0x9cf798]`) has no limit, as a friendly. `ReserveComp::add_b_or_under21_fixture` 0x7e6720 copies the senior's
+    word, so before a friendly it has 15 from 15; the first run gave such a match a limit of 3 with 15 substitutes.
+  - Count: wraps of `make_substitutions` 0x6e1090 (computer) and `apply_changes` 0x8a80d0 (human; engine at screen +4,
+    side +0xde9) note a fall of `+0x17`. Limit: `tools/recomp/subs_opportunity.py` makes the reads 0x6e10a1, 0x6d0bff,
+    0x6d0e2d, 0x6cdba2, 0x6d163b and the drag test 0x89cdfe read 0 with none left outside a break. Extra time: at
+    0x6bdc88 and 0x6bdd7e `+0x17` up by one (never past the unused bench, rows as 0x6e11f4..0x6e123d) and the limit up
+    by one. (b1): at 0x8a8939 `rt_subs_opp_return_text` adds "Substitution opportunities left: N." to the box when
+    substitutions are queued and the side has a limit (with a sentence that a break uses none). Log:
+    `RECOMP_MODERN_SUBS_LOG=1` adds lines "subs opportunity:" (start, each opportunity with minute, clock, players on,
+    break or play, computer or human, extra time, totals at the end).
+  - Help texts: options.c, the options screen note ("Per competition; 3 opportunities", screenshots of both layouts
+    looked at: it fits), README, CHANGELOG, GLOSSARY ("Substitution opportunity").
+  - Checks: CTest `subs_opportunity`, `subs_choice`, `substitutions`, `options` pass; full CTest of `build-modern`
+    (`ctest -j6`): 146 tests, all pass but the 4 that skip themselves. Same-save with the default options against
+    `main` (`tests/smoke/smoke_run.py build-modern/cm0102_recomp ../clean-3968 --same-save --runs normal,again
+    --ref-build build-subs-8/cm0102_recomp`): PASS. `tests/smoke/substitutions_run.py`: ok in both modes.
+    `python3 tests/smoke/modern_subs_run.py build-modern/cm0102_recomp ../clean-3968 build-modern/opp-england2 --days 45
+    --quit-ms 1200000 --expect eng_prm=9/5` PASS (with its forced substitutions, RECOMP_SUBS15_FORCE=5): both runs the
+    same save and the same opportunity lines; 2196 matches, 1300 sides with a limit, none over it
+    (752 used 0, 488 used 1, 59 used 2, 1 used 3), 26 sides in extra time (substitutions left 0 -> 1, a 4th
+    opportunity), 11 sides with substitutions at half-time logged as "break" (the clock stays at 0x1ef in the break),
+    22 B or Under 21 matches without a limit.
+  - Not checked yet (Phase 7): a human match (no run drives the tactics screen in a match: `substitutions_run.py` only
+    drives the options screen), so the human count, the drag test and the box line have not run; the measurement
+    without forced substitutions.
+  Next: Phase 6.

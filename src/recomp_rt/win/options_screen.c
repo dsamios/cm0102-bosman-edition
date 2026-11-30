@@ -179,7 +179,7 @@ static const Row rows[] = {
     {4, OPT_SQUAD_NUMBERS_99, ROW_SWITCH, "Squad numbers 1 to 99", "New numbers from now on\nNew games keep database numbers"},
     {4, OPT_SUBSTITUTIONS, ROW_COUNT_CHOICE, "Substitutions", "New fixtures only\nStart a new game for all"},
     {4, OPT_BENCH_SIZE, ROW_COUNT_CHOICE, "Players on bench", "New fixtures only\nAbove 9: restart, then new game"},
-    {4, OPT_MODERN_SUBSTITUTIONS, ROW_SWITCH, "2026/27 subs rules", "Per competition; counts fill gaps\nRestart, then start a new game"},
+    {4, OPT_MODERN_SUBSTITUTIONS, ROW_SWITCH, "2026/27 subs rules", "Per competition; 3 opportunities\nRestart, then start a new game"},
     {4, OPT_FRIENDLY_SUBSTITUTIONS, ROW_COUNT_CHOICE, "Friendly subs", "Only with 2026/27 subs rules\nNew friendlies only"},
     {4, OPT_FRIENDLY_BENCH, ROW_COUNT_CHOICE, "Friendly bench", "Only with 2026/27 subs rules\nNew friendlies only"},
 };

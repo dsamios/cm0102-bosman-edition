@@ -152,14 +152,17 @@ static int modern_logging(void)
  * (0x48f17a..0x48f18c, with the null test): the competition's record +4 is the Friendly object's own (0x5c6714..
  * 0x5c6719), or its id is at least the record count [0xae2378] minus 0x7f, the records of friendly tournaments
  * (0x5c6723..0x5c6733). True for MiniCup and MiniLeague (docs/research/2026-11-30-modern-subs.md, Phase 1, 2). */
-static int friendly_competition(uint32_t comp)
+int rt_subs_friendly_record(uint32_t rec)
 {
     uint32_t friendly = rd32(g_mem, 0xae2c74);
-    if (!readable(friendly) || !readable(comp)) return 0;
-    uint32_t rec = rd32(g_mem, comp + 4);
-    if (!readable(rec)) return 0;
+    if (!readable(friendly) || !readable(rec)) return 0;
     if (rec == rd32(g_mem, friendly + 4)) return 1;
     return (int32_t)rd32(g_mem, rec) >= (int32_t)rd32(g_mem, 0xae2378) - 0x7f;
+}
+
+static int friendly_competition(uint32_t comp)
+{
+    return readable(comp) && rt_subs_friendly_record(rd32(g_mem, comp + 4));
 }
 
 /* The name of a club for a log line: club +4 when club is a record of the club table [0xae23b4] (0x245 bytes a
