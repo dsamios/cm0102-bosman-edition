@@ -91,6 +91,18 @@ The stage's file is `cup_stage` or `league_stage`, which has no row, so today th
 parent's 2026/27 counts. Phase 2 must skip the override of the outer call when 0x48f2d0 deferred (the same test as
 0x48f2d0..0x48f2e9), or resolve a stage to its parent before the lookup.
 
+**Correction (2026-11-30, Phase 3).** A stage does not always defer. `League::create_fixtures` 0x6835c0 packs the
+prototype of a stage (0x6837ae) while the stage is made, and the stage's parent is not yet in the competition table
+`[0xadadfc]` when its constructor or set-up makes its stages, so 0x48f2d0 packs the stage's own counts (copied from
+the parent, see above) and the wrap sees the stage; every fixture of the stage copies the prototype's word
+(0x683a55, 0x683dee). In an all-leagues new game 66 such prototypes were logged as `league_stage` with the player's
+counts (5 from 9), next to their parents (for example the Italian cup, 5 from 15 in the table, and the Brazilian
+third division, 5 from 12). The stage keeps only the record at `+4`, not the parent (`League_Stage::League_Stage`
+0x68b100: parent `[esp+0x228]`, read at 0x68b248; `Cup_Stage::Cup_Stage` 0x522e00: parent `[esp+0x22c]`, read at
+0x522e77..0x522ea5). Phase 3 wraps both constructors to note the parent, and `override_fixture` takes the parent's
+rule for a stage (a note whose parent holds the stage's record). The World Cup's group stages, made at its draw on
+27 December, defer as described.
+
 ### 2. Friendlies
 
 `Friendly::is_friendly_competition` 0x5c6710 (thiscall on the Friendly object, argument a competition record):
@@ -197,6 +209,7 @@ With `modern_substitutions` on:
 | Any other competition, no 2026/27 count | `substitutions` / `bench_size` when set (not `competition`) |
 | Neither | the competition's own (see 3) |
 | A stage (0x48f2d0 deferred) | the parent's result; no second override |
+| A stage (0x48f2d0 did not defer: parent not yet in the table) | the parent's rule (Phase 3, see the correction in 1) |
 | A copy (B of 1) | unchanged |
 | MLS season (C of 1) | not covered today; Phase 2 should add it (see below; the World Cup qualifiers of C are never played, see the correction in 1) |
 

@@ -171,6 +171,77 @@ static const char *club_name(uint32_t club)
     return win_str(club + 4);
 }
 
+/* The parent of a stage. League_Stage::League_Stage 0x68b100 and Cup_Stage::Cup_Stage 0x522e00 take the parent as
+ * their first argument ([esp+0x228] and [esp+0x22c] after the prologue), keep only its record at +4 (0x68b173,
+ * 0x522e40) and copy its +0x49/+0x4a (0x68b248..0x68b261, 0x522ea5..0x522ebf). A stage whose parent is not yet in
+ * the competition table [0xadadfc] when League::create_fixtures 0x6835c0 packs the prototype (0x6837ae) does not
+ * defer in 0x48f2d0, so the wrap sees the stage, whose class file (league_stage, cup_stage) has no 2026/27 row, and
+ * every fixture of the stage copies that word (0x683a55, 0x683dee). The wraps of the two constructors note the
+ * parent, so override_fixture takes the parent's file (modern subs plan, Phase 3). Host memory only. */
+#define STAGE_SLOTS 4096u
+static struct { uint32_t stage, parent; } stage_parents[STAGE_SLOTS];
+
+static void note_stage(uint32_t stage, uint32_t parent)
+{
+    uint32_t home = (stage >> 4) % STAGE_SLOTS;
+    for (uint32_t i = 0; i < 16; i++) {
+        uint32_t k = (home + i) % STAGE_SLOTS;
+        if (stage_parents[k].stage == stage || !stage_parents[k].stage) {
+            stage_parents[k].stage = stage, stage_parents[k].parent = parent;
+            return;
+        }
+    }
+    stage_parents[home].stage = stage, stage_parents[home].parent = parent;
+}
+
+/* For tests/recomp/test_substitutions.c: what the constructor wraps note. */
+void rt_subs_note_stage(uint32_t stage, uint32_t parent);
+void rt_subs_note_stage(uint32_t stage, uint32_t parent) { note_stage(stage, parent); }
+
+/* The parent noted for stage, when it is still the stage's: readable and holding the same record at +4. */
+static uint32_t stage_parent(uint32_t stage)
+{
+    uint32_t home = (stage >> 4) % STAGE_SLOTS;
+    for (uint32_t i = 0; i < 16; i++) {
+        uint32_t k = (home + i) % STAGE_SLOTS;
+        if (stage_parents[k].stage != stage) continue;
+        uint32_t parent = stage_parents[k].parent;
+        if (parent != stage && readable(parent) && readable(stage) && rd32(g_mem, parent + 4) == rd32(g_mem, stage + 4))
+            return parent;
+        return 0;
+    }
+    return 0;
+}
+
+/* The competition whose rule a fixture of comp takes: comp, or for a stage its parent (and a parent's parent). */
+static uint32_t rule_comp(uint32_t comp)
+{
+    for (int depth = 0; depth < 4 && readable(comp); depth++) {
+        const char *file = season_change_file(comp);
+        if (strcmp(file, "league_stage") && strcmp(file, "cup_stage")) break;
+        uint32_t parent = stage_parent(comp);
+        if (!parent) break;
+        comp = parent;
+    }
+    return comp;
+}
+
+/* League_Stage::League_Stage 0x68b100, thiscall (parent, ...), ret 0x58. */
+void o_0068b100(void);
+RT_WRAP(0068b100, league_stage_new)
+{
+    if (!rt_unwinding) note_stage(cpu.ecx, rt_arg(0));
+    o_0068b100();
+}
+
+/* Cup_Stage::Cup_Stage 0x522e00, thiscall (parent, ...), ret 0x3c. */
+void o_00522e00(void);
+RT_WRAP(00522e00, cup_stage_new)
+{
+    if (!rt_unwinding) note_stage(cpu.ecx, rt_arg(0));
+    o_00522e00();
+}
+
 /* The player's options and the 2026/27 counts, after the original and the season rules (including fixed cup
  * rounds). Fixture +0x4d is also read by team selection, so this happens when the fixture is made, not at
  * init_match. It applies to both sides; network fixtures are made by the host. Fixtures of saved games keep their
@@ -187,9 +258,11 @@ static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
         .friendly_bench = options_enum(OPT_FRIENDLY_BENCH) - 1,
         .test_bench = -1,
     };
-    const char *file = readable(comp) ? season_change_file(comp) : "?";
+    /* A stage takes its parent's rule (stage_parent); the log names the parent's file with "(stage)". */
+    uint32_t rule = in.modern || modern_logging() ? rule_comp(comp) : comp;
+    const char *file = readable(rule) ? season_change_file(rule) : "?";
     if (in.modern) {
-        in.friendly = friendly || friendly_competition(comp);
+        in.friendly = friendly || friendly_competition(rule);
         /* The 2026/27 counts, whatever the start year, changing_rules and season_code_on. */
         int used = 0, bench = 0, mask = in.friendly ? 0 : season_subs_rule(2026, file, &used, &bench);
         if (mask & SEASON_SUBS_USED) in.table_used = used;
@@ -206,8 +279,9 @@ static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
         /* The clubs at +0x1c and +0x20, the name at club +4; the day and year at +0x2a and +0x28 (0x5c6218..
          * 0x5c6237). A prototype that a setter fills before its clubs (Cup and League) holds what the stack held:
          * a club is printed only when it is a record of the club table, else "-". */
-        fprintf(stderr, "recomp: modern subs: %s%s %s v %s, day %d of %d: bench %u (%s), used %u (%s), word %04x\n",
-                file, in.modern && in.friendly ? " (friendly)" : "", club_name(rd32(g_mem, fixture + 0x1c)),
+        fprintf(stderr, "recomp: modern subs: %s%s%s %s v %s, day %d of %d: bench %u (%s), used %u (%s), word %04x\n",
+                file, rule != comp ? " (stage)" : "", in.modern && in.friendly ? " (friendly)" : "",
+                club_name(rd32(g_mem, fixture + 0x1c)),
                 club_name(rd32(g_mem, fixture + 0x20)), (int16_t)rd16(g_mem, fixture + 0x2a),
                 (int16_t)rd16(g_mem, fixture + 0x28), c.word & 0xfu, subs_from_name(c.bench_from),
                 (c.word >> 4) & 0xfu, subs_from_name(c.used_from), c.word);

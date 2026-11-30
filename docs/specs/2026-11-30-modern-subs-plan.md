@@ -87,7 +87,7 @@ Output: the research note, and the rule for the code as a short table (competiti
   wraps that the game plays: UsaMls 0x908c27/0x908d7a, `season_mls.c` make_season, WcEuropeLeague 0x91ddf4,
   WcSouthAmericanLeague 0x9225c1.
 
-### [ ] Phase 3: checks
+### [x] Phase 3: checks
 
 - The gate `tests/smoke/bench_checks.sh` and the same-save checks against `main` (new game, start.sav,
   prematch.sav, `--match`) with the default options: unchanged.
@@ -176,3 +176,46 @@ choice.
     (all leagues) or in 14 days (England), so the run must play until the World Cup makes its fixtures, or find
     where it makes them, to see its 5 from 9.
   Next: Phase 3.
+- 2026-11-30: Phase 3 done (checks, and one fix; not committed). Build `build-modern`, reference `build-subs-8`
+  (`main`).
+  - Found: a stage whose parent is not yet in the competition table `[0xadadfc]` when `League::create_fixtures`
+    0x6835c0 packs its prototype (0x6837ae) does not defer in 0x48f2d0, so the wrap gave it the counts of
+    `league_stage` (no row: the player's counts) and every fixture of the stage copies that word (0x683a55,
+    0x683dee). An all-leagues game had 66 such stages, for example the Italian cup groups (5 from 9 instead of 5
+    from 15) and the Brazilian third division (5 from 9 instead of 5 from 12). Fix (season_kind_subs.c): wraps of
+    `League_Stage::League_Stage` 0x68b100 and `Cup_Stage::Cup_Stage` 0x522e00 note the parent (first argument,
+    read at 0x68b248 and 0x522e77..0x522ea5); `override_fixture` takes the parent's rule for a stage whose note's
+    parent holds the stage's record, and the log line names the parent's file with "(stage)". CTest
+    `substitutions` checks it (a stage with no note, with its parent, with itself, with another record). Research
+    note: correction in section 1, a row in "Rule for the code".
+  - New: `tests/smoke/modern_subs_run.py` (the logged run; docs/TESTING.md) and the build target `subs2026_list`
+    (`tools/seasons/subs2026_list.c`, the 2026/27 counts of each class by the game's lookup; its output equals
+    `build-subs-8/subs2026/all.tsv`). The run requires the readers of extension rows that friendlies reach (club
+    records, board, reaction news): the competition totals and stats are read only after league and cup matches
+    (0x4a25f0 from 0x49f570 at 0x4a19c3; 0x49f570 from `Cup::process_fixture` 0x51a299 and `League::add_result`
+    0x685f4a), where 5 used and row order bring on no one from rows 20.. .
+  - The World Cup makes its fixtures at its group draw on 27 December 2001 (`update_for_date` 0x92f1a0 calls
+    `run_group_draw` 0x92e7f0 at 0x92f20e, day from `set_up_rules` 0x92d2bd), so the England run plays 170 days.
+  - `python3 tests/smoke/modern_subs_run.py build-modern/cm0102_recomp ../clean-3968 build-modern/modern-england
+    --days 170 --quit-ms 2400000 --expect world_cup=9/5 --expect eng_prm=9/5` PASS (11 min): 959 fixture lines in 19
+    files, none wrong; world_cup 8 (group prototypes) 5 from 9, friendly 431 15 from 15, european_cup and uefa_cup
+    5 from 12, eng_prm 5 from 9; both runs the same save, no message box; 413 sides with 12 or more who came on, 2378
+    in extension rows, stats 1164, clauses 2378, board 1806, club records 1993, reaction news 1253, unused taken 0,
+    1497 events in extension rows, none of a logged type.
+  - `... build-modern/modern-all --all --expect spa_first=12/5 --expect bra_reg_sp=9/5 --expect bra_reg_rio=12/5
+    --expect usa_mls=9/5` PASS (7 min): 2467 lines in 126 files, none wrong, no `league_stage` line left (the 66
+    stages now name their parents); spa_first 5 from 12, the Brazil state leagues without a 2026/27 count 5 from 9,
+    Rio, Minas Gerais and Gaúcho 5 from 12, usa_mls 123 lines 5 from 9, ita_cup and ita_c_cup 5 from 15, friendly
+    1347 lines 15 from 15; both runs the same save, no message box. On the Phase 2 build the same run had 66
+    `league_stage` lines at 5 from 9.
+  - Gate `tests/smoke/bench_checks.sh build-modern ../clean-3968 build/bench-15-reference/start.sav
+    build/cm0102_recomp-before-bench-15`: PASS, 15 steps (also before the fix).
+  - Same-save against `main` (`--ref-build build-subs-8/cm0102_recomp --jobs 6`, saves of
+    `build-subs-8/cleanup-fixtures`): new game PASS (31 runs). start.sav, prematch.sav and `--match`: ref-build ok
+    (the same save as `main`) and every run ok but season-code-off and kinds-base (start.sav, prematch.sav),
+    original-faults-keep (start.sav) and season-code-off (match); `main` itself fails the same runs in the same
+    parts (run with build-subs-8 as the program, `--runs`), as at the subs-15 merge.
+  - Full CTest of `build-modern` (`ctest -j6`): 145 tests, all pass but 4 that skip themselves (cup_east_reach,
+    season_club_ids, season_arg_zones_check, dmg_background).
+  - Not checked: whether the season rules (changing_rules on, `apply` in the wraps) give such a stage its parent's
+    counts; the plan's runs use changing_rules off. Next: Phase 4.

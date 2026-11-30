@@ -106,6 +106,65 @@ int substitutions_self_test(void)
             }
         }
     }
+    /* A stage whose parent is not in the competition table [0xadadfc] (League::create_fixtures 0x6835c0 packs the
+     * prototype of a stage while its parent is still being made): 0x48f2d0 packs the stage's own counts and the
+     * stage takes its parent's rule, which the League_Stage and Cup_Stage constructor wraps note. Without a note, or
+     * with a note whose parent holds another record, the stage's file (league_stage, cup_stage: no row) takes the
+     * manual counts. */
+    {
+        void rt_subs_note_stage(uint32_t stage, uint32_t parent);
+        uint32_t parent = rt_alloc(128), record = rt_alloc(16), other = rt_alloc(16), table = rd32(g_mem, 0xadadfc);
+        memset(g_mem + parent, 0, 128);
+        memset(g_mem + record, 0, 16);
+        memset(g_mem + other, 0, 16);
+        wr32(g_mem, 0xadadfc, 0);
+        const char *stage_files[] = {"league_stage", "cup_stage"};
+        for (unsigned k = 0; k < 2; k++) {
+            uint32_t stage_vtable = 0, parent_vtable = 0;
+            for (int n = 0; n < season_comp_class_count; n++) {
+                if (!strcmp(season_comp_classes[n].file, stage_files[k])) stage_vtable = season_comp_classes[n].vtable;
+                if (!strcmp(season_comp_classes[n].file, "european_cup")) parent_vtable = season_comp_classes[n].vtable;
+            }
+            if (!stage_vtable || !parent_vtable) return 1;
+            wr32(g_mem, parent, parent_vtable);
+            wr32(g_mem, parent + 4, record);
+            wr8(g_mem, parent + 0x44, 0xff);
+            wr32(g_mem, comp, stage_vtable);
+            wr32(g_mem, comp + 4, record);
+            wr8(g_mem, comp + 0x44, 0);              /* a stage: 0x48f2d0 tests the table, which is empty */
+            options_set(OPT_MODERN_SUBSTITUTIONS, "on");
+            options_set(OPT_SUBSTITUTIONS, "1");
+            options_set(OPT_BENCH_SIZE, "2");
+            struct { uint32_t parent; uint32_t want; } cases[] = {
+                {0, 0xa012},                             /* no note: the counts, 1 from 2 */
+                {parent, 0xa059},                       /* the parent european_cup: 5 from 9 (table) */
+                {comp, 0xa012},                         /* a note of itself is no parent */
+            };
+            for (unsigned c = 0; c < sizeof cases / sizeof *cases; c++) {
+                if (cases[c].parent) rt_subs_note_stage(comp, cases[c].parent);
+                uint32_t got = run(0x48f2d0, comp, fixture, 0);
+                checks++;
+                if ((got & 0xff) != (cases[c].want & 0xff)) {
+                    fprintf(stderr, "FAIL %s case %u: %x != %x\n", stage_files[k], c, got, cases[c].want);
+                    return 1;
+                }
+            }
+            wr32(g_mem, parent + 4, other);          /* the note no longer matches the stage's record */
+            uint32_t got = run(0x48f2d0, comp, fixture, 0);
+            checks++;
+            if ((got & 0xff) != 0x12) {
+                fprintf(stderr, "FAIL %s with another record: %x != 12\n", stage_files[k], got);
+                return 1;
+            }
+            rt_subs_note_stage(comp, 0);
+        }
+        wr32(g_mem, 0xadadfc, table);
+        wr8(g_mem, comp + 0x44, 0xff);
+        wr32(g_mem, comp + 4, 0);
+        options_set(OPT_MODERN_SUBSTITUTIONS, "off");
+        options_set(OPT_SUBSTITUTIONS, "competition");
+        options_set(OPT_BENCH_SIZE, "competition");
+    }
     /* A friendly: Friendly::process_friendly_reply 0x5c5f40 writes 0x99 (9 named, 9 used) at 0x5c6272, then the
      * hook of tools/recomp/bench_friendly.py runs. With the preset off the manual counts apply and the defaults
      * write nothing; with it on the friendly pair applies (default 15 and 15), and its "competition" keeps 0x99. */
