@@ -13,9 +13,14 @@
 #include "win.h"
 #include "qsort6.h"
 
+int bench_capacity_self_test(void);
+int bench_engine15_self_test(void);
+int substitutions_self_test(void);
 int layout_reads_self_test(void);   /* layout_reads.c (open item 138b) */
 #include "host.h"
 #include "season.h"
+#include "options.h"
+#include "season_subs_rule.h"
 #include "season_rules.h"
 #include "season_names.h"
 #include "season_clubs.h"
@@ -182,6 +187,34 @@ int main(int argc, char **argv)
     wr32(g_mem, cpu.esp, RT_RETURN_ADDR);
     if (getenv("RECOMP_QSORT_TEST")) return qsort6_self_test();     /* crt.c */
     if (getenv("RECOMP_LAYOUT_TEST")) return layout_reads_self_test();  /* layout_reads.c */
+    if (getenv("RECOMP_BENCH_CAPACITY_TEST")) return bench_capacity_self_test();
+    if (getenv("RECOMP_BENCH_ENGINE15_TEST")) return bench_engine15_self_test();   /* tests/recomp/test_bench_engine15.c */
+    if (getenv("RECOMP_BENCH_RECORD_TEST")) { int bench_record_self_test(void); return bench_record_self_test(); }   /* tests/recomp/test_bench_record.c */
+    if (getenv("RECOMP_SUBSTITUTIONS_TEST")) return substitutions_self_test();
+    /* The bench of 15 (docs/specs/2026-11-26-bench-15-progress.md): a bench_size above 9 or the 2026/27 preset turns
+     * on the expanded match engine, tactics screen and selection store, all three, before any of them exists, and
+     * lets fixtures name up to 15 substitutes. Otherwise every layout is the original's and the game plays and saves
+     * as before. A change of the option applies at the next start. */
+    if (options_enum(OPT_BENCH_SIZE) > 10 || options_bool(OPT_MODERN_SUBSTITUTIONS)) {
+        rt_bench_engine_probe = rt_bench_storage_probe = rt_bench_selection_probe = 1;
+        rt_bench_bench_cap = 15;
+        fprintf(stderr, "recomp: bench of 15 on (bench_size %s, modern_substitutions %d)\n",
+                options_string(OPT_BENCH_SIZE), options_bool(OPT_MODERN_SUBSTITUTIONS));
+    }
+    /* Test switch for the bench-of-15 gate (tests/smoke/bench_checks.sh): play with the expanded
+     * layouts named here (engine, screen, selection) and the bench cap unchanged, so the saves can
+     * be compared with a build from before the bench work. Not a player setting. */
+    const char *bench_layout = getenv("RECOMP_BENCH_LAYOUT");
+    if (bench_layout) {
+        rt_bench_engine_probe = strstr(bench_layout, "engine") != NULL;
+        rt_bench_storage_probe = strstr(bench_layout, "screen") != NULL;
+        rt_bench_selection_probe = strstr(bench_layout, "selection") != NULL;
+        const char *cap = strstr(bench_layout, "cap=");       /* the bench cap, 9 to 15 */
+        if (cap && atoi(cap + 4) >= 9 && atoi(cap + 4) <= 15) rt_bench_bench_cap = atoi(cap + 4);
+        fprintf(stderr, "recomp: bench layout engine %d screen %d selection %d cap %d\n",
+                rt_bench_engine_probe, rt_bench_storage_probe, rt_bench_selection_probe, rt_bench_bench_cap);
+    }
+    if (rt_bench_engine_probe && rt_bench_bench_cap > 9) season_subs_bench_max = rt_bench_bench_cap;
     f_00947a13();
     fprintf(stderr, "cm0102_recomp: the entry point returned %u\n", cpu.eax);
     at_end();

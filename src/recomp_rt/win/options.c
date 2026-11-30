@@ -70,6 +70,12 @@ static const OptionDef defs[OPT_COUNT] = {
     /* 0.7.3 slice 13 (issue 140): read at each new number (squad_numbers.c). */
     [OPT_SQUAD_NUMBERS_99] = {"squad_numbers_99", KIND_SWITCH, "off", NULL,
         "squad_numbers_99 = on lets a new game keep database squad numbers from 51 to 99, and gives a signing a number up to 99 when 1 to 50 are taken. off gives no new number above 50. In a network game the host's setting applies."},
+    [OPT_SUBSTITUTIONS] = {"substitutions", KIND_ENUM, "competition", "competition|0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15",
+        "substitutions = competition uses the competition rules; 0 to 15 overrides the number allowed in newly created fixtures. Limited to the bench size (above 9 needs a bench above 9). Restart before creating a new game to apply throughout."},
+    [OPT_BENCH_SIZE] = {"bench_size", KIND_ENUM, "competition", "competition|0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15",
+        "bench_size = competition uses the competition rules; 0 to 15 overrides the players on the bench in newly created fixtures. Above 9 turns on the bench of 15 at the next start. Restart before creating a new game to apply throughout."},
+    [OPT_MODERN_SUBSTITUTIONS] = {"modern_substitutions", KIND_SWITCH, "off", NULL,
+        "modern_substitutions = on uses each competition's 2026/27 substitution and bench counts in newly created fixtures, even in 2001/02, and turns on the bench of 15 at the next start. Overrides manual counts. Unknown counts keep the competition rule."},
 };
 
 #define TEXT_MAX 1100

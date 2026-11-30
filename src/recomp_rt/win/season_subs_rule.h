@@ -12,6 +12,12 @@
  * (named, low nibble) and 0x6b8006 (used, high nibble) clamp a larger count to 9. So the rule never gives more. */
 #define SEASON_SUBS_MAX 9
 
+/* The largest bench a rule gives: SEASON_SUBS_MAX, or 15 in a game with the bench of 15 (main.c; the match engine
+ * then holds 15 named substitutes, docs/specs/2026-11-26-bench-15-progress.md). The rule's substitutes used stay at
+ * most 9; the player's option `substitutions` (season_kind_subs.c) allows up to the bench, and init_match then caps
+ * both nibbles at the bench cap (tools/recomp/bench_engine.py, 0x6b7feb and 0x6b800f). */
+extern int season_subs_bench_max;
+
 /* The first season of 5 substitutes (IFAB, 2020/21): an unknown count of a season from it on keeps no count of a
  * season before it (item 274). */
 #define SEASON_SUBS_ERA 2020
@@ -19,7 +25,7 @@
 /* The substitutes used and the named substitutes of the competition class file (eng_prm) in the season (the
  * start year: 2001 for 2001/02). It reads the first row of the file in that season that holds a count, one
  * count at a time: a row with "unknown", "n/a", "as the Champions League" or a description gives no count. A
- * count above SEASON_SUBS_MAX gives SEASON_SUBS_MAX. A count that the season's rows give only as "unknown" keeps the
+ * count above SEASON_SUBS_MAX gives SEASON_SUBS_MAX (a bench above season_subs_bench_max gives that). A count that the season's rows give only as "unknown" keeps the
  * latest count of an earlier season of the file (item 274): rows "as the Champions League" follow the main row, a
  * season with an n/a, not held or description row keeps none and stops the search back, and no count of a season
  * before SEASON_SUBS_ERA reaches a season from it on. *used and *bench (either may be NULL) are written only for

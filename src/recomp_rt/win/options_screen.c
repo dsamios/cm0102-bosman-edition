@@ -146,7 +146,7 @@ extern const uint32_t rt_site_options_item, rt_site_main_poll;
 #define MANAGERS 15
 #define LIST_BOTTOM 505             /* the Kick list ends above Close (509) */
 
-typedef enum { ROW_SWITCH, ROW_DISPLAY, ROW_PATH } RowKind;
+typedef enum { ROW_SWITCH, ROW_DISPLAY, ROW_PATH, ROW_COUNT_CHOICE } RowKind;
 
 typedef struct {
     int tab;                        /* 1 Graphics, 2 Game, 3 Network, 4 Squads */
@@ -177,6 +177,9 @@ static const Row rows[] = {
     {2, OPT_SAVE_FOLDER, ROW_PATH, "Save folder", "Applies at the next start\nOld saves do not move"},
     {3, OPT_ONLINE_PLAY, ROW_SWITCH, "Online play", "Off: LAN games only"},
     {4, OPT_SQUAD_NUMBERS_99, ROW_SWITCH, "Squad numbers 1 to 99", "New numbers from now on\nNew games keep database numbers"},
+    {4, OPT_SUBSTITUTIONS, ROW_COUNT_CHOICE, "Substitutions", "New fixtures only\nStart a new game for all"},
+    {4, OPT_BENCH_SIZE, ROW_COUNT_CHOICE, "Players on bench", "New fixtures only\nAbove 9: restart, then new game"},
+    {4, OPT_MODERN_SUBSTITUTIONS, ROW_SWITCH, "2026/27 subs rules", "Per competition; overrides counts\nRestart, then start a new game"},
 };
 #define ROW_COUNT ((int)(sizeof rows / sizeof rows[0]))
 
@@ -380,6 +383,16 @@ static void build_row(const Row *r, int index, int y1, int y2, uint32_t green, u
         folder_text(folder, sizeof folder);
         fit_front(folder, (ROW_X2 - ROW_X1 - 8) * (int)rt_screen_w / 800, path, sizeof path);
         box_text(ROW_X1 + 4, y2 + 1, ROW_X2, y2 + 19, 1, 0, 1, 2, colour16(TEXT_YELLOW), path);
+        return;
+    }
+    if (r->kind == ROW_COUNT_CHOICE) {
+        int a = area(ROW_X1, y1, ROW_X2, y2, 4, weights_two, 1, 0);
+        plain(a, 0, r->label, 3, light);
+        const char *value = options_string(r->id);
+        current(a, 1, !strcmp(value, "competition") ? "Competition" : value);
+        choice(a, 2, "Change", VALUE_ID, (uint32_t)index * 16u, green);
+        note(index == failed_row ? "Not saved: settings.txt\ncannot be written" : r->note,
+             weights_two, 4, y1, y2, light);
         return;
     }
     int cur = current_index(r);
@@ -666,6 +679,11 @@ static void apply(const Row *r, int index, int value)
         return;
     }
     const char *word = NULL;
+    static const char *const counts[] = {"competition", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+                                         "10", "11", "12", "13", "14", "15"};
+    int choices = 17;                       /* a bench and substitutions up to 15 */
+    if (r->kind == ROW_COUNT_CHOICE && value == 0)
+        word = counts[(options_enum(r->id) + 1) % choices];
     if (r->kind == ROW_SWITCH && value < 2) word = switch_word[value];
     if (r->kind == ROW_DISPLAY && value < 2) word = display_word[value];
     if (!word) return;

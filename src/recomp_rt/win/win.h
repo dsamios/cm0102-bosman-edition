@@ -178,7 +178,7 @@ void win_picture_way(char *out, size_t n);    /* user32.c: how the picture is sc
 int win_short_screen(void);                    /* user32.c: widescreen on a screen less than 800 pixels high */
 /* The Assistant's picks (picker.c). picker_compute picks without writing; picker_pick stores the pick as
  * the club's selection. kind 1: best team, 2: most match-fit, 3: under-21. Both return the players picked. */
-#define PICK_SLOTS 20
+#define PICK_SLOTS BENCH_TARGET_PLAYERS   /* 11 and up to 15 subs (bench_layout.h) */
 #include "pick_score.h"                /* PICK_UNSCORED: the value of a player whose key attributes are all hidden */
 typedef struct {
     int slots;                     /* 11 and the subs */

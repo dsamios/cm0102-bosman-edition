@@ -2,6 +2,15 @@
 
 CM 01/02 Bosman Edition uses semantic versioning. A patch release (0.1.1) fixes bugs. A minor release (0.2.0) adds features. A major release (1.0.0 and later) can break saved games or settings. Releases below 1.0.0 are test releases.
 
+## Unreleased
+
+Three new lines in `settings.txt`: `substitutions`, `bench_size` and `modern_substitutions`. At their defaults (`competition`, `competition` and `off`) the game plays as before.
+
+- The Squads tab can set up to 15 named substitutes and up to 15 substitutions, with no more substitutions than named substitutes. Manual limits apply to new competitive fixtures and friendlies. The 2026/27 preset uses the competition's counts from the rules table.
+- Every substitute who comes on counts as a player who played, also the 10th to 15th: appearances and ratings, cards and bans, appearance clauses, club records, the board, competition totals, the competition's player stats, month ratings, the team of the week, fines, the news after a match, national team caps, scouts, Match Overview, Latest Scores, the match commentary and report, and the club fixtures printout. In a match the tactics screen brings on at most 9 substitutes each time it is opened.
+- Squad selection, the Assistant, live Player Ratings, Team Stats and saved-match tactics support up to 26 players per team. Scouts consider due requests for players named anywhere on the bench.
+- Existing fixtures retain their limits when reloaded. Older releases can read the save with their original selection and match-detail limits: at most 9 substitutions a fixture and 20 players a side of a played match. Network games continue to exchange up to 16 players per side.
+
 ## 0.7.3 (pre-release)
 
 Leagues play their real promotion and relegation places in more nations, and closed leagues such as MLS and the A-League take and lose clubs in their real seasons. This release also adds squad numbers from 1 to 99 and fixes faults in the news, Save Game, history and competition screens. One new line in `settings.txt`: `squad_numbers_99`.

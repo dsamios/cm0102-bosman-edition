@@ -12,6 +12,8 @@
  * - The match engine and the team screens read the nibbles: the squad is 11 plus the low nibble (for example
  *   0x459aa8, 0x474e49, 0x6d0f8c, 0x6db9ad, 0x8cf8cf), and CM3_MATCH_ENGINE::init_match 0x6b7fe6..0x6b8015 sets a
  *   nibble above 9 to 9. So a count up to 9 works wherever the original reads them (the Greek cup already names 7).
+ *   With the bench of 15 both nibbles are capped at the bench cap instead (bench_engine.py), so the player's
+ *   counts go up to 15 (override_fixture; substitutions allowed never above the named).
  *
  * The kind writes +0x49 and +0x4a of the competition at the start of the four functions, so the original's own
  * packing, including its fixed rounds, does the rest. It acts only in a season game (start year not 2001, or
@@ -29,6 +31,7 @@
 #include "season_change.h"
 #include "season_rules.h"
 #include "season_subs_rule.h"
+#include "options.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -133,28 +136,66 @@ static void apply(uint32_t comp)
     }
 }
 
+/* Explicit player choices run after the original and season rules, including fixed cup rounds.
+ * Fixture +0x4d is also read by team selection, so this must happen when the fixture is made,
+ * rather than only at init_match. It applies to both sides; network fixtures are made by the host.
+ * Existing fixtures in saved games keep their stored rules. With the modern preset off, competition
+ * defaults write nothing. The preset takes precedence over both manual counts. */
+static void override_fixture(uint32_t comp, uint32_t fixture)
+{
+    if (rt_unwinding || !readable(fixture)) return;
+    int used = options_enum(OPT_SUBSTITUTIONS), bench = options_enum(OPT_BENCH_SIZE);
+    if (options_bool(OPT_MODERN_SUBSTITUTIONS)) {
+        /* Freeze only these two counts at 2026/27, independent of the game's start year,
+         * changing_rules and season_code_on. The host's fixture is shared by both sides.
+         * Read after all original setters (0x48f2d0, 0x4124e0, 0x5bb100, 0x5ea3d0),
+         * so fixed cup rounds cannot replace the preset. Missing counts preserve their defaults. */
+        const char *file = readable(comp) ? season_change_file(comp) : "?";
+        int modern_used = 0, modern_bench = 0;
+        int mask = season_subs_rule(2026, file, &modern_used, &modern_bench);
+        used = mask & SEASON_SUBS_USED ? modern_used + 1 : 0;
+        bench = mask & SEASON_SUBS_BENCH ? modern_bench + 1 : 0;
+    }
+    /* Test switch for the bench-of-15 gate: RECOMP_BENCH_FIXTURE_BENCH=n (10 to the cap of RECOMP_BENCH_LAYOUT)
+     * names n substitutes in every new fixture. Not a player setting. */
+    const char *test_bench = getenv("RECOMP_BENCH_FIXTURE_BENCH");
+    if (test_bench && atoi(test_bench) > 9 && atoi(test_bench) <= rt_bench_bench_cap) bench = atoi(test_bench) + 1;
+    if (!used && !bench) return;
+    uint32_t word = rd16(g_mem, fixture + 0x4d);
+    uint32_t named = bench ? (uint32_t)(bench - 1) : word & 0xfu;
+    uint32_t allowed = used ? (uint32_t)(used - 1) : (word >> 4) & 0xfu;
+    if (allowed > named) allowed = named;
+    wr16(g_mem, fixture + 0x4d, (word & 0xff00u) | (allowed << 4) | named);
+}
+
 /* Comp::set_fixture_substitutes 0x48f2d0, thiscall (fixture), ret 4. */
 void o_0048f2d0(void);
 RT_WRAP(0048f2d0, comp_set_fixture_subs)
 {
-    apply(cpu.ecx);
+    uint32_t comp = cpu.ecx, fixture = rt_arg(0);
+    apply(comp);
     o_0048f2d0();
+    override_fixture(comp, fixture);
 }
 
 /* AusNsl::set_fixture_substitutes 0x4124e0 (same arguments). */
 void o_004124e0(void);
 RT_WRAP(004124e0, aus_nsl_set_fixture_subs)
 {
-    apply(cpu.ecx);
+    uint32_t comp = cpu.ecx, fixture = rt_arg(0);
+    apply(comp);
     o_004124e0();
+    override_fixture(comp, fixture);
 }
 
 /* FraCup and FraLgeCup set_fixture_substitutes 0x5bb100. */
 void o_005bb100(void);
 RT_WRAP(005bb100, fra_cup_set_fixture_subs)
 {
-    apply(cpu.ecx);
+    uint32_t comp = cpu.ecx, fixture = rt_arg(0);
+    apply(comp);
     o_005bb100();
+    override_fixture(comp, fixture);
 }
 
 /* GreCup::set_fixture_substitutes 0x5ea3d0, thiscall (fixture), ret 4: the original writes the word (0x77 for
@@ -164,7 +205,10 @@ RT_WRAP(005ea3d0, gre_cup_set_fixture_subs)
 {
     uint32_t comp = cpu.ecx, fixture = rd32(g_mem, cpu.esp + 4);
     o_005ea3d0();
-    if (rt_unwinding || !active() || !readable(comp) || !readable(fixture)) return;
+    if (rt_unwinding || !active() || !readable(comp) || !readable(fixture)) {
+        override_fixture(comp, fixture);
+        return;
+    }
     const char *file = season_change_file(comp);
     int used = 0, bench = 0;
     int mask = strcmp(file, "?") ? lookup(file, season_of(comp), &used, &bench) : 0;
@@ -175,6 +219,27 @@ RT_WRAP(005ea3d0, gre_cup_set_fixture_subs)
         word = (word & ~0xfu) | (uint32_t)bench;
     if (mask & SEASON_SUBS_USED) word = (word & ~0xf0u) | ((uint32_t)used << 4);
     wr16(g_mem, fixture + 0x4d, word);
+    override_fixture(comp, fixture);
+}
+
+/* A friendly does not call set_fixture_substitutes: Friendly::process_friendly_reply 0x5c5f40 makes every friendly
+ * fixture (the game's pre-season friendlies and tours, international friendlies, a friendly the human arranges or
+ * accepts) and writes 0x99 into the low byte of the word itself (0x5c625e..0x5c6272: 9 named, 9 used), then adds
+ * the fixture at 0x5c628b. tools/recomp/bench_friendly.py calls this after that write, with the Friendly object
+ * (ebp) and the fixture (edx). The manual counts apply as in a competition. The preset reads the class "friendly",
+ * which has no row in the rules table, so a friendly keeps the original's 9 and 9 with the preset on. */
+void rt_friendly_fixture_subs(uint32_t friendly, uint32_t fixture)
+{
+    override_fixture(friendly, fixture);
+    if (logging() && !rt_unwinding && readable(fixture)) {
+        /* The clubs at +0x1c and +0x20 (0x5c6218..0x5c6226), the name at club +4; the day and year at +0x2a and
+         * +0x28 (0x5c6232, 0x5c6237). */
+        uint32_t home = rd32(g_mem, fixture + 0x1c), away = rd32(g_mem, fixture + 0x20);
+        fprintf(stderr, "recomp: season subs: friendly %s v %s, day %d of %d, word %04x\n",
+                readable(home) ? win_str(home + 4) : "-", readable(away) ? win_str(away + 4) : "-",
+                (int16_t)rd16(g_mem, fixture + 0x2a), (int16_t)rd16(g_mem, fixture + 0x28),
+                rd16(g_mem, fixture + 0x4d));
+    }
 }
 
 static void subs_before(const SeasonChange *c)

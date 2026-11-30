@@ -27,6 +27,7 @@
 
 #include <SDL.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <strings.h>
 
 #define WM_KEYDOWN 0x100u
@@ -1300,6 +1301,13 @@ RT_WRAP(0090cfc0, game_random)
     uint32_t esp = cpu.esp, edi = cpu.edi;
     o_0090cfc0();
     if (win_random_hook && !rt_unwinding) cpu.eax = win_random_hook(esp, edi, cpu.eax);
+    {   /* Test switch RECOMP_RANDOM_TRACE=<file>: every call (caller, n, result) goes to <file>.<pid>, so two runs
+         * can be compared call by call (tests/smoke/bench_trace_run.py: the bench layouts change no decision). */
+        static FILE *trace; static int tried;
+        if (!tried) { tried = 1; const char *t = getenv("RECOMP_RANDOM_TRACE");
+                     if (t) { char name[600]; snprintf(name, sizeof name, "%s.%d", t, (int)getpid()); trace = fopen(name, "w"); } }
+        if (trace) fprintf(trace, "%08x %u %u\n", rd32(g_mem, esp), rd32(g_mem, esp + 4), cpu.eax);
+    }
 }
 
 static void print_sleep_count(void) { fprintf(stderr, "recomp: idle sleeps %llu\n", (unsigned long long)sleep_count); }

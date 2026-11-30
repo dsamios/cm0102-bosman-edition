@@ -457,8 +457,16 @@ static void zone_free(uint32_t a)
     h_set(zone_large[i].addr, 0, zone_large[i].room, MAGIC_FREE);
 }
 
+/* One allocation in the zone (bench_layout.h, rt_bench_engine_alloc): an expanded match engine is larger than the
+ * original's, so it lives outside the heap and every heap address of the game stays the same (Q152). */
+int rt_heap_zone_once;
+
 uint32_t rt_alloc(uint32_t size)
 {
+    if (rt_heap_zone_once && !rt_heap_bump) {
+        rt_heap_zone_once = 0;
+        return zone_alloc(size);
+    }
     if (zone_on()) return zone_alloc(size);
     if (!rt_heap_bump) return list_alloc(size, size);
     uint32_t addr = heap_top;

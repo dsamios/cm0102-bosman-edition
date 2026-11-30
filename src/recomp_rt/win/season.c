@@ -489,7 +489,10 @@ RT_WRAP(0082a9c0, load_game)
     caps_wide_reset();                          /* 0.6.2 slice 12: the season part below gives the caps back */
     if (!season_code_on()) {
         o_0082a9c0();
-        if (!rt_unwinding && cpu.eax) game_on = 1;
+        if (!rt_unwinding) {
+            if (cpu.eax) game_on = 1;
+            else rt_bench_reset_saved_game();
+        }
         return;
     }
     char host[2048], path[1024];
@@ -533,6 +536,7 @@ RT_WRAP(0082a9c0, load_game)
         season_change_loaded();
         season_calendar_log_entry("load");
     } else {                                    /* a failed load: back to the values of a new game */
+        rt_bench_reset_saved_game();
         rt_season_year = (uint32_t)new_year;
         rules_now = 0;
         season_change_reset();
@@ -576,6 +580,7 @@ RT_WRAP(0082ff40, free_game)
     season_change_reset();
     caps_wide_reset();
     o_0082ff40();
+    rt_bench_reset_saved_game();
 }
 
 #define FIXTURES 0xae2a58u         /* the fixture store: one block per calendar year, +0x1130 s16 year,

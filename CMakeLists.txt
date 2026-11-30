@@ -708,6 +708,14 @@ if(EXISTS "${CM0102_EXE}")
     # rows and eax, so "Player histories" is faster and the game stays the same (rule Q152). The same run
     # checks the host _ftol (crt.c) and the cache of calls through an address (rt.c) (0.6.2 item 110).
     get_filename_component(CM0102_EXE_DIR "${CM0102_EXE}" DIRECTORY)
+    target_sources(cm0102_recomp PRIVATE tests/recomp/test_substitutions.c tests/recomp/test_bench_capacity.c
+        tests/recomp/test_bench_selection_play.c tests/recomp/test_bench_engine15.c tests/recomp/test_bench_record.c)
+    add_test(NAME bench_storage COMMAND cm0102_recomp --game "${CM0102_EXE_DIR}")
+    set_tests_properties(bench_storage PROPERTIES ENVIRONMENT
+        "RECOMP_BENCH_CAPACITY_TEST=1;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;RECOMP_NO_BOX=1;RECOMP_USER_DIR=${CMAKE_BINARY_DIR}/bench-storage-user")
+    add_test(NAME substitutions COMMAND cm0102_recomp --game "${CM0102_EXE_DIR}")
+    set_tests_properties(substitutions PROPERTIES ENVIRONMENT
+        "RECOMP_RULES_TABLE=${CMAKE_BINARY_DIR}/seasons/rules.tsv;RECOMP_SUBSTITUTIONS_TEST=1;RECOMP_SEASON_CODE=off;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;RECOMP_NO_BOX=1;RECOMP_USER_DIR=${CMAKE_BINARY_DIR}/substitutions-user")
     add_test(NAME qsort6 COMMAND cm0102_recomp --game "${CM0102_EXE_DIR}")
     set_tests_properties(qsort6 PROPERTIES ENVIRONMENT
         "RECOMP_QSORT_TEST=1;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;RECOMP_NO_BOX=1;RECOMP_USER_DIR=${CMAKE_BINARY_DIR}/qsort6-user")

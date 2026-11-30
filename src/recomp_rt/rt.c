@@ -11,6 +11,38 @@
 Cpu cpu;
 Fpu fpu;
 uint8_t *g_mem;
+int rt_bench_selection_probe;
+int rt_bench_storage_probe;  /* bench_layout.h: all three are 0 in play */
+int rt_bench_engine_probe;
+int rt_bench_bench_cap = 9;
+static int bench_layout_from_save;
+
+void rt_bench_enable_saved_game(void)
+{
+    if (rt_bench_engine_probe || getenv("RECOMP_BENCH_LAYOUT")) return;
+    rt_bench_engine_probe = rt_bench_storage_probe = rt_bench_selection_probe = 1;
+    rt_bench_bench_cap = BENCH_TARGET_PLAYERS - 11;
+    bench_layout_from_save = 1;
+    fprintf(stderr, "recomp: bench of 15 on (saved game)\n");
+}
+
+void rt_bench_reset_saved_game(void)
+{
+    if (!bench_layout_from_save) return;
+    rt_bench_engine_probe = rt_bench_storage_probe = rt_bench_selection_probe = 0;
+    rt_bench_bench_cap = BENCH_LEGACY_PLAYERS - 11;
+    bench_layout_from_save = 0;
+}
+
+extern int rt_heap_zone_once;   /* heap.c */
+
+/* The size pushed for operator new at the five engine allocations (bench_engine.py). An expanded engine goes to the
+ * zone, so the heap of the game keeps its addresses and its saves stay the same while the bench is at most 9. */
+uint32_t rt_bench_engine_alloc(void)
+{
+    if (rt_bench_engine_probe) rt_heap_zone_once = 1;
+    return rt_bench_engine_bytes();
+}
 
 static uint32_t image_base, image_size;
 const uint8_t *rt_exe_data;
