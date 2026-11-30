@@ -398,8 +398,9 @@ INSNS.update({
 PATCHES[0x5A6DE0] = (0x14, _call("rt_bench_record_rows_played", [_FN, _FN_SIDE]))   # cmp esi, 0x14
 # Two more walks of the same record for the reasons Dismissal in prior match (jump table 0x5a7388: 0x5a6e49; record
 # read at 0x5a6f3e, rows 0x5a6f80..0x5a6fd8) and Violent Behaviour (0x5a702f; 0x5a7100, rows 0x5a7137..0x5a7164):
-# eax = row + 0x2e, index edx, the player's row (staff at row + 0, 0x5a6f80 and 0x5a7137) decides by +0x2c..+0x2f.
-# The side as above, from the player argument [esp+0xe30] (0x5a6a01): the dismissal walk overwrites bl (0x5a6f72).
+# eax = row + 0x2e, index edx, the player's row (staff at row + 0, 0x5a6f80 and 0x5a7137) decides by +0x2c..+0x2f
+# (dismissal) or +0x2e and +0x2f (violent). The side as above, but from the player argument [esp+0xe30] (0x5a6a01):
+# ebx no longer holds the player there (bl takes the period at 0x5a6f72, ebx the staff id at 0x5a712e).
 _FN_ARG_SIDE = "(R32(esp + 0xa4u) == R32(R32(R32(esp + 0xe30u) + 0x39u)) ? 0u : 1u)"
 INSNS.update({
     0x5A6F85: ("mov cl, byte ptr [eax]",
