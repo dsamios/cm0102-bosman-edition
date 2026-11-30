@@ -66,6 +66,15 @@ they keep the competition's own counts. UsaMls has a 2026/27 row in the rules ta
 option already misses the MLS regular season. The two World Cup qualifier classes have no row; with the gap
 filling of Phase 2 they would miss the counts `substitutions` / `bench_size` unless the code covers them.
 
+**Correction (2026-11-30, Phase 2).** The two World Cup qualifier rows above are wrong: no game plays those
+fixtures. `add_fixed_result` 0x91db60 and `add_fixed_fixture` 0x922350 run only from `load_2002_campaign` (0x91b760,
+0x9216d0), and the constructors (`WcEuropeLeague` 0x918200, `WcSouthAmericanLeague` 0x9202b0, both called from
+0x830520 with the year `[0xae2c92]`, 0x830964) call it only when that year is not before the competition's year
+`+0x40` (0x91846f, 0x9204b4). The constructor sets `+0x40` to the campaign year, 2004 at least (0x9182db..0x9182e6),
+so a 2001 game skips it. In any other start year the fork skips it too (`tools/recomp/seasons.py`, 0x918473 and
+0x9204b8, "the original never calls it"). A run with wraps on 0x91b760, 0x91db60 and 0x9216d0 (a new England game,
+2 days, `build-modern` of Phase 2) saw no call. So only the MLS season (original and fork) needs a hook.
+
 Copies (B) need nothing: the copy keeps the counts that its source got when it was made. The reserve fixtures
 copy a senior fixture (Belgium: 4 and 4). The plan does not name reserve matches, so Phase 2 leaves them as they
 are (they follow the senior fixture they copy).
@@ -189,7 +198,7 @@ With `modern_substitutions` on:
 | Neither | the competition's own (see 3) |
 | A stage (0x48f2d0 deferred) | the parent's result; no second override |
 | A copy (B of 1) | unchanged |
-| MLS season, World Cup qualifiers of 2001 (C of 1) | not covered today; Phase 2 should add them (see below) |
+| MLS season (C of 1) | not covered today; Phase 2 should add it (see below; the World Cup qualifiers of C are never played, see the correction in 1) |
 
 Substitutes used never above the bench. With the option off, nothing changes.
 
@@ -197,4 +206,5 @@ For the paths of C, Phase 2 can call `override_fixture` with the competition and
 0x908c27 and 0x908d7a (UsaMls, `esi` the competition, fixture `[esp+0x34]`), `season_mls.c` before line 552,
 0x91ddf4 (WcEuropeLeague, `esi`, `[esp+0x18]`) and 0x9225c1 (WcSouthAmericanLeague, `esi`, `[esp+0x14]`), in the
 way `bench_friendly.py` hooks 0x5c6272. EuroChampQual's historic fixtures are all played before the start and need
-nothing.
+nothing. (Phase 2: only the UsaMls and `season_mls.c` hooks were made; the qualifier paths never run, see the
+correction in 1.)

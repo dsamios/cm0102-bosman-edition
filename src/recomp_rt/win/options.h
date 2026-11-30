@@ -41,6 +41,8 @@ typedef enum {
     OPT_SUBSTITUTIONS,        /* enum: competition (default), 0 to 15; at most the bench size */
     OPT_BENCH_SIZE,           /* enum: competition (default), 0 to 15; above 9 the bench of 15 (main.c) */
     OPT_MODERN_SUBSTITUTIONS, /* switch: off; per-competition 2026/27 counts in any start season */
+    OPT_FRIENDLY_SUBSTITUTIONS, /* enum: competition, 0 to 15 (default 15); friendlies, with modern_substitutions on */
+    OPT_FRIENDLY_BENCH,       /* enum: competition, 0 to 15 (default 15); friendlies, with modern_substitutions on */
     OPT_COUNT
 } OptionId;
 

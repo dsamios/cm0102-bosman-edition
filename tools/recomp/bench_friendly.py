@@ -18,6 +18,21 @@ Friendly object there (0x5c5f65, restored at 0x5c6151).
 
 After the write of the word at 0x5c6272 the hook rt_friendly_fixture_subs (win/season_kind_subs.c) applies the
 same override as the four wraps. With the options at their defaults (competition, preset off) it writes nothing.
+
+Modern subs plan, Phase 2 (docs/specs/2026-11-30-modern-subs-plan.md; docs/research/2026-11-30-modern-subs.md,
+Phase 1, C of 1): UsaMls::create_season_fixtures 0x9086e0 packs the word itself from +0x49/+0x4a and never calls a
+setter, and the game plays its fixtures (the MLS regular season). rt_fixture_subs (win/season_kind_subs.c) runs the
+same override at the `push 1` before each of its calls of add_fixture 0x5aa680, with the competition in esi (set
+from ecx at 0x9086fe and not written before the call) and the fixture in the register that the next push puts:
+0x908c1e (ecx = [esp+0x34], 0x908c1a), add 0x908c27; 0x908d77 (eax = [esp+0x34], 0x908d73), add 0x908d7a. The
+prototype's word is written at 0x908822 and 0x90886e and not after; the loop sets the clubs and the date of the
+prototype before each add. With the default options the override writes nothing.
+
+The two other makers of Phase 1 need no hook: WcEuropeLeague::add_fixed_result 0x91db60 and
+WcSouthAmericanLeague::add_fixed_fixture 0x922350 run only from load_2002_campaign (0x91b760, 0x9216d0), which no
+game calls: in a 2001 game the constructor sets the campaign to 2004 at least (0x9182db..0x9182e6), so the cmp at
+0x91846f skips it, and seasons.py (0x918473, 0x9204b8) skips it in any other start year. A run with wraps on the
+two loaders and 0x91db60 (2026-11-30) saw no call.
 """
 
 PATCHES = {}
@@ -26,5 +41,9 @@ INSNS = {}
 INSNS[0x5C6272] = ("mov word ptr [esp + 0x69], cx",
                    "ad = (uint32_t)(esp + 0x69u); W16(ad, (ecx & 0xffffu)); "
                    "{ extern void rt_friendly_fixture_subs(uint32_t, uint32_t); rt_friendly_fixture_subs(ebp, edx); }")
+
+_ADD = "{ extern void rt_fixture_subs(uint32_t, uint32_t); rt_fixture_subs(esi, %s); } esp -= 4; W32(esp, 1u);"
+INSNS[0x908C1E] = ("push 1", _ADD % "ecx")     # UsaMls, before the add at 0x908c27
+INSNS[0x908D77] = ("push 1", _ADD % "eax")     # UsaMls, before the add at 0x908d7a
 
 assert not set(PATCHES) & set(INSNS)

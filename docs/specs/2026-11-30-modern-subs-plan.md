@@ -69,7 +69,7 @@ Answer, with addresses, in a section of a new research note `docs/research/2026-
    host's options count.
 Output: the research note, and the rule for the code as a short table (competition kind -> counts).
 
-### [ ] Phase 2: the friendly counts and the gap filling (code)
+### [x] Phase 2: the friendly counts and the gap filling (code)
 
 - Two new options (names to settle with the user): `friendly_substitutions` and `friendly_bench`,
   `competition|0..15`, default 15. Rows on the options screen next to "2026/27 subs rules", with help text that
@@ -138,3 +138,41 @@ choice.
      Mostly 3 from 7 (World Cup, qualifiers, Brazil state leagues) or 3 from 5.
   4. The joiner runs only `run_network_client` 0x7fdc00 (0x81fe16): only the host's options count.
   Left for Phase 2: the items "From Phase 1" above, and the option names with the user. Next: Phase 2.
+- 2026-11-30: Phase 2 done (code, not committed). Build `build-modern` (new; `build-subs-8` kept as the `main`
+  reference).
+  - Options `friendly_substitutions` and `friendly_bench` (`competition|0..15`, default 15; names as in the plan,
+    kept by the user 2026-11-30), rows "Friendly subs" and "Friendly bench" on the Squads tab under "2026/27 subs
+    rules", with the note "Only with 2026/27 subs rules". Help texts of `modern_substitutions` (options.c, options
+    screen: "counts fill gaps"), README, CHANGELOG, docs/TESTING.md.
+  - The choice is the pure `subs_choose` (`src/recomp_rt/win/subs_choice.c`); `override_fixture`
+    (season_kind_subs.c) reads the options, the 2026/27 row and the friendly test and writes its word. Friendly:
+    the friendly hook, or `Friendly::is_friendly_competition` 0x5c6710 rebuilt in C on `[0xae2c74]` (null test, and
+    a record that is readable). A stage skips the outer override when 0x48f2d0 defers (the test of
+    0x48f2d0..0x48f2e9, read before the call). The MLS season: hooks at 0x908c1e and 0x908d77 (`push 1` before the
+    adds 0x908c27/0x908d7a, `rt_fixture_subs(esi, fixture)`) and a call in `season_mls.c` make_season.
+  - Correction of Phase 1: the World Cup qualifier makers 0x91db60 and 0x922350 never run (`load_2002_campaign` is
+    skipped: campaign year at least 2004 at 0x9182db..0x9182e6, cmp 0x91846f; seasons.py 0x918473/0x9204b8). A run
+    with temporary wraps on 0x91b760, 0x91db60 and 0x9216d0 saw no call, so they got no hook. Research note
+    section 1 corrected.
+  - Log: `RECOMP_MODERN_SUBS_LOG=1`, one line per call of `override_fixture`: file, "(friendly)", clubs (only
+    records of the club table: a Cup/League prototype holds stack bytes), day and year, bench and used with their
+    source (own, table, counts, friendly pair, test) and the word. Cup and League log once per prototype, not per
+    fixture.
+  - Checks: CTest `subs_choice` (new, 2,401,012 cases), `substitutions` (updated: the counts fill the table's
+    gaps, the friendly pair), `options`, `season_subs`, `bench_storage`, `layout_reads(_kept)`, `qsort6`: pass.
+    Full CTest of `build-modern` (`ctest -j6`): 145 tests, all pass but 4 that skip themselves (cup_east_reach,
+    season_club_ids, season_arg_zones_check, dmg_background).
+    `tests/smoke/substitutions_run.py build-modern/cm0102_recomp ../clean-3968 OUT`: ok in both modes (screens
+    looked at: the two rows fit). Same-save with the default options, 14 days, `--runs normal,again --ref-build
+    build-subs-8/cm0102_recomp`: PASS (the save equals `main`'s). The same-save game with
+    `modern_substitutions = on`, `substitutions = 5`, `bench_size = 9`: 14 days, both runs the same save, no
+    message box; friendly 373 lines all 15 from 15 (friendly pair), european_cup and uefa_cup 5 from 12 (table),
+    goldcup, intertoto_cup and wc_oceania_league 5 from 9 (counts). An all-leagues new game to the first news with
+    the same options: 1871 lines, no message box; usa_mls 121 fixtures 5 from 9 (table, through the new hook), the
+    Brazil state leagues without a 2026/27 count 5 from 9 (counts), Minas Gerais and Rio 5 from 12 (bench from the
+    table, used from the counts).
+  - Left for Phase 3: the gate `tests/smoke/bench_checks.sh`, the other same-save checks (start.sav,
+    prematch.sav, `--match`), the logged run of the plan. No world_cup fixture was logged up to the first news
+    (all leagues) or in 14 days (England), so the run must play until the World Cup makes its fixtures, or find
+    where it makes them, to see its 5 from 9.
+  Next: Phase 3.

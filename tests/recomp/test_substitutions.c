@@ -67,14 +67,15 @@ int substitutions_self_test(void)
     options_set(OPT_BENCH_SIZE, "competition");
     /* The preset uses the actual 2026/27 table for each class even in a 2001 game
      * with changing rules and season code off. Check fixed cup rounds as well as leagues,
-     * an unknown bench, unknown counts carried from recent seasons, and an unknown class. */
+     * an unknown bench, unknown counts carried from recent seasons, and an unknown class.
+     * A count that the table lacks comes from the manual counts (1 used, bench 2). */
     if (season_start_year() != 2001 || season_changing_rules() || !season_rules_count()) return 1;
     struct { const char *file; int used, bench; } modern[] = {
         {"european_cup", 5, 9}, {"gre_prm", 5, 9}, {"gre_second", 5, 9},
         {"gre_cup", 5, 9}, {"wel_cup", 5, -1}, {"aus_nsl", 5, 7}, {"eng_auto_cup", 5, 7},
         {"no_such_class", -1, -1}
     };
-    options_set(OPT_SUBSTITUTIONS, "1");    /* preset must override old manual choices */
+    options_set(OPT_SUBSTITUTIONS, "1");    /* the table's counts win over the manual counts */
     options_set(OPT_BENCH_SIZE, "2");
     for (unsigned c = 0; c < sizeof modern / sizeof *modern; c++) {
         uint32_t vtable = 0;
@@ -91,8 +92,8 @@ int substitutions_self_test(void)
                 options_set(OPT_SUBSTITUTIONS, "1");
                 options_set(OPT_BENCH_SIZE, "2");
                 options_set(OPT_MODERN_SUBSTITUTIONS, "on");
-                uint32_t b = modern[c].bench < 0 ? baseline & 15 : (uint32_t)modern[c].bench;
-                uint32_t u = modern[c].used < 0 ? (baseline >> 4) & 15 : (uint32_t)modern[c].used;
+                uint32_t b = modern[c].bench < 0 ? 2 : (uint32_t)modern[c].bench;
+                uint32_t u = modern[c].used < 0 ? 1 : (uint32_t)modern[c].used;
                 if (u > b) u = b;
                 uint32_t want = (baseline & 0xff00) | (u << 4) | b;
                 uint32_t got = run(setters[f], comp, fixture, rounds[r]);
@@ -106,8 +107,8 @@ int substitutions_self_test(void)
         }
     }
     /* A friendly: Friendly::process_friendly_reply 0x5c5f40 writes 0x99 (9 named, 9 used) at 0x5c6272, then the
-     * hook of tools/recomp/bench_friendly.py runs. The manual counts apply; the preset finds no "friendly" row
-     * and keeps 0x99; the defaults write nothing. */
+     * hook of tools/recomp/bench_friendly.py runs. With the preset off the manual counts apply and the defaults
+     * write nothing; with it on the friendly pair applies (default 15 and 15), and its "competition" keeps 0x99. */
     {
         void rt_friendly_fixture_subs(uint32_t friendly, uint32_t fixture);
         wr32(g_mem, comp, 0x96ae7c);                  /* the vtable that Friendly::Friendly 0x5c1f80 stores (0x5c1fee) */
@@ -130,13 +131,24 @@ int substitutions_self_test(void)
         options_set(OPT_SUBSTITUTIONS, "1");
         options_set(OPT_BENCH_SIZE, "15");
         options_set(OPT_MODERN_SUBSTITUTIONS, "on");
-        wr16(g_mem, fixture + 0x4d, 0xa099);
-        rt_friendly_fixture_subs(comp, fixture);
-        checks++;
-        if (rd16(g_mem, fixture + 0x4d) != 0xa099) {
-            fprintf(stderr, "FAIL friendly with the preset: %x != a099\n", rd16(g_mem, fixture + 0x4d));
-            return 1;
+        struct { const char *used, *bench; uint32_t want; } pair[] = {
+            {"15", "15", 0xa0ff}, {"competition", "competition", 0xa099}, {"5", "competition", 0xa059},
+            {"15", "7", 0xa077}, {"3", "12", 0xa03c},
+        };
+        for (unsigned p = 0; p < sizeof pair / sizeof *pair; p++) {
+            if (options_set(OPT_FRIENDLY_SUBSTITUTIONS, pair[p].used) != 1 ||
+                options_set(OPT_FRIENDLY_BENCH, pair[p].bench) != 1) return 1;
+            wr16(g_mem, fixture + 0x4d, 0xa099);
+            rt_friendly_fixture_subs(comp, fixture);
+            checks++;
+            if (rd16(g_mem, fixture + 0x4d) != pair[p].want) {
+                fprintf(stderr, "FAIL friendly with the preset, pair %s/%s: %x != %x\n", pair[p].used, pair[p].bench,
+                        rd16(g_mem, fixture + 0x4d), pair[p].want);
+                return 1;
+            }
         }
+        options_set(OPT_FRIENDLY_SUBSTITUTIONS, "15");
+        options_set(OPT_FRIENDLY_BENCH, "15");
     }
     options_set(OPT_MODERN_SUBSTITUTIONS, "off");
     options_set(OPT_SUBSTITUTIONS, "competition");
