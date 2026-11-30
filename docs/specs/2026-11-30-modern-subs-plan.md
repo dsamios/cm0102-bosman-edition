@@ -345,7 +345,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
     `tests/smoke/bench_checks.sh build-modern ../clean-3968 build/bench-15-reference/start.sav
     build/cm0102_recomp-before-bench-15`: PASS, 15 steps. Same-save, new game, defaults, against `main`
     (`smoke_run.py --same-save --runs normal,again --ref-build build-subs-8/cm0102_recomp`, 14 days): PASS, the save
-    equals `main`'s and repeats. start.sav, prematch.sav and `--match` were not re-run in this phase.
+    equals `main`'s and repeats. start.sav, prematch.sav and `--match` re-run afterwards against build-subs-8 (`--save`, `--match`, `--jobs 6`, saves of build-subs-8/cleanup-fixtures): start.sav and prematch.sav fail only in the runs that fail in Phase 3 (season-code-off, kinds-base, original-faults-keep); `--match` fails only season-code-off; ref-build equal in all three. A first `--match` run with all 25 games at once broke the timing (not repeatable even for the same build); the rerun with six at a time is the result.
   - Human match: `tests/smoke/subs_opportunity_run.py build-modern/cm0102_recomp ../clean-3968 OUT --dir FIXTURES`
     (new; prematch15s.sav with `modern_substitutions = on`, `substitutions = 5`, `bench_size = 9`; the fixture keeps its
     own 15 from 15, so the limit of 3 comes from the option at kick-off). PASS: Arsenal limit 3; play opportunities 1
