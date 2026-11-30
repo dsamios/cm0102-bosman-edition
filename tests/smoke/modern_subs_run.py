@@ -3,7 +3,7 @@
 of the Phase 2 rule.
 
 Usage: python3 tests/smoke/modern_subs_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--all]
-       [--quit-ms n] [--force n] [--expect file=bench/used]...
+       [--quit-ms n] [--force n] [--natural] [--expect file=bench/used]...
 
 Plays the new game of the same-save check twice (runs normal and again of smoke_run.py) with `modern_substitutions =
 on`, `substitutions = 5` and `bench_size = 9` in settings.txt; the friendly pair (`friendly_substitutions`,
@@ -34,6 +34,17 @@ subs2026_list). It passes when, in both runs:
   come on in row order (rows 11..15), so none in rows 20.. comes on there. The days must start in pre-season, as
   they do, or the friendly readers have nothing to read.
 
+--natural (Phase 7) makes no forced substitutes (RECOMP_SUBS15_FORCE=0): the computer makes its own. The readers of
+forced substitutes (extension rows, 12 or more who came on, unused substitutes) are then not required; the other checks
+are the same.
+
+Substitution opportunities (Phase 5, match_subs.c; the lines "subs opportunity:" of RECOMP_MODERN_SUBS_LOG): the total of
+each side equals its counted play opportunities (breaks and "same stoppage" are not counted), no side is over its limit
+(3, or 4 in extra time), and both runs log the same opportunity lines. The same lines give the measurement (c) of Phase 7:
+per computer side, how many matches end with the opportunities used up and substitutes left, and of the injuries at the
+limit, how many had a bench player unused and no substitute made (the side plays on with 10). The human club is Arsenal
+(fixtures.py makes the new game with Arsenal).
+
 The World Cup makes its fixtures at its group draw on 27 December 2001: update_for_date 0x92f1a0 calls run_group_draw
 0x92e7f0 (0x92f1e2..0x92f20e) on the day that set_up_rules 0x92d200 makes at 0x92d2bd (27, month 11 from 0, the year
 before the finals). So a run that must see world_cup plays to 28.12.01: --days 167 or more.
@@ -47,6 +58,7 @@ The plan's checks (Phase 3):
     python3 tests/smoke/modern_subs_run.py BUILD/cm0102_recomp GAME OUT-all --all \
         --expect spa_first=12/5 --expect bra_reg_sp=9/5 --expect bra_reg_rio=12/5 --expect usa_mls=9/5
 """
+import collections
 import os
 from pathlib import Path
 import re
@@ -67,6 +79,70 @@ FRIENDLY_READERS = ("club records", "board", "reaction news")    # the readers o
 
 LINE = re.compile(r"recomp: modern subs: (\S+)(?: \(stage\))?( \(friendly\))? (.*?) v (.*?), day (-?\d+) of (-?\d+): "
                   r"bench (\d+) \(([a-z ]+)\), used (\d+) \(([a-z ]+)\), word ([0-9a-f]{4})")
+
+# Substitution opportunities (match_subs.c; RECOMP_MODERN_SUBS_LOG): the start, each opportunity, the injury call of
+# make_substitutions for a computer side, and the total of a side at the end of its match.
+OPP_START = re.compile(r"recomp: subs opportunity: start (.+?) v (.+?)( \(friendly\)| \(B or Under 21\))?( \(quick\))?, "
+                       r"used (\d+), limit (\d+), left (\d+) and (\d+)")
+OPP_NOTE = re.compile(r"recomp: subs opportunity: (.+?) v (.+?), side (\d) \((.*?)\), (computer|human), minute (\d+) "
+                      r"\(clock (-?\d+)\), (\d+) on, (break|play(?:, same stoppage)?), opportunity (\d+) of (\d+)"
+                      r"( \(over the limit\))?")
+OPP_INJURY = re.compile(r"recomp: subs opportunity: injury, (.+?) v (.+?), side (\d) \((.*?)\), minute (\d+) "
+                        r"\(clock (-?\d+)\), (no substitutes left|break|no limit|opportunity left|no opportunity left), "
+                        r"used (\d+) of (\d+), left (\d+), unused bench (\d+), made (\d+)")
+OPP_TOTAL = re.compile(r"recomp: subs opportunity: total (.+?) v (.+?), side (\d) \((.*?)\): (\d+) opportunities of "
+                       r"(\d+)( \(extra time\))?, (\d+) at breaks, substitutions left (\d+)")
+HUMAN_CLUB = "Arsenal"
+
+
+def opportunity_checks(text):
+    """(problems, stats, the opportunity lines) of one run's log. A line that breaks a rule is a problem."""
+    problems, stats, plays, lines = [], collections.Counter(), {}, []
+    for ln in text.splitlines():
+        if "subs opportunity:" not in ln:
+            continue
+        lines.append(ln)
+        m = OPP_START.search(ln)
+        if m:
+            plays[(m.group(1), m.group(2))] = {0: 0, 1: 0}
+            stats["matches"] += 1
+            continue
+        m = OPP_NOTE.search(ln)
+        if m:
+            key, side = (m.group(1), m.group(2)), int(m.group(3))
+            stats["lines"] += 1
+            if m.group(12):
+                problems.append(f"over the limit: {ln}")
+            if m.group(9) == "play":
+                plays.setdefault(key, {0: 0, 1: 0})[side] += 1
+            continue
+        m = OPP_TOTAL.search(ln)
+        if m:
+            key, side = (m.group(1), m.group(2)), int(m.group(3))
+            opps, limit, left = int(m.group(5)), int(m.group(6)), int(m.group(9))
+            counted = plays.get(key, {}).get(side)
+            if counted is None:
+                problems.append(f"total without its start: {ln}")
+            elif counted != opps:
+                problems.append(f"total {opps}, but {counted} play opportunities counted: {ln}")
+            if limit and (limit not in (3, 4) or (limit == 4) != bool(m.group(7)) or opps > limit):
+                problems.append(f"limit or total wrong: {ln}")     # a side with no limit (0) counts without one
+            if m.group(4) != HUMAN_CLUB:
+                stats["computer sides"] += 1
+                if opps == limit and left > 0:
+                    stats["computer sides used up with substitutes left"] += 1
+            continue
+        m = OPP_INJURY.search(ln)
+        if m and m.group(4) != HUMAN_CLUB:
+            stats["injuries"] += 1
+            if m.group(7) == "no opportunity left":
+                stats["injuries at the limit"] += 1
+                if int(m.group(10)) > 0:
+                    stats["injuries at the limit, substitutes left"] += 1
+                    if int(m.group(11)) > 0 and int(m.group(12)) == 0:
+                        stats["injuries at the limit, bench unused, no substitute made (10 men)"] += 1
+    return problems, stats, lines
+
 
 # fixtures.py make --all: Select All and the start season; Arsenal is the first row of Select Team.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fixtures"))
@@ -133,6 +209,10 @@ def main():
         return value
 
     days, force, quit_ms = option("--days", "14"), option("--force", "5"), option("--quit-ms", None)
+    natural = "--natural" in args
+    if natural:
+        args.remove("--natural")
+        force = "0"
     expects = {"friendly": FRIENDLY_PAIR}
     while "--expect" in args:
         file, counts = option("--expect", None).split("=")
@@ -171,6 +251,7 @@ def main():
     logs = sorted(Path(out).rglob("stderr.txt"))
     ok = code == 0 and len(logs) == 2
     print(f"same-save runs: exit {code}, logs {len(logs)}")
+    opp_logs = []
     for log in logs:
         text = log.read_text(errors="replace")
         name = log.parent.name
@@ -188,6 +269,12 @@ def main():
         for line in missing:
             print(f"{name}: expected: {line}")
         ok = ok and on and count > 0 and not wrong and not missing and not boxes
+        problems, stats, lines = opportunity_checks(text)
+        opp_logs.append(lines)
+        for line in problems[:10]:
+            print(f"{name}: opportunity: {line}")
+        print(f"{name}: opportunity lines {len(lines)}: " + ", ".join(f"{k} {v}" for k, v in sorted(stats.items())))
+        ok = ok and not problems and stats["lines"] > 0
         sides, most, twelve, extension, allowed, used = subs15_run.summary(text)
         counted, rated, _carded, clauses, _discipline, _booked = subs15_run.readers(text)
         more, unused = subs15_run.more_readers(text)
@@ -197,9 +284,13 @@ def main():
               + ", ".join(f"{k} {v}" for k, v in sorted(more.items())) + f"; unused taken {unused}; events in "
               f"extension rows {events} ({wrong_names} names not an event, {other} slots of another player, "
               f"{logged} of a logged type)")
-        ok = ok and twelve > 0 and extension > 0 and allowed > 9 and counted > 0 and rated > 0 and clauses > 0
-        ok = ok and all(more.get(r, 0) > 0 for r in FRIENDLY_READERS) and not unused
-        ok = ok and events > 0 and not wrong_names and not other and not logged
+        if not natural:     # the readers of forced substitutes
+            ok = ok and twelve > 0 and extension > 0 and allowed > 9 and counted > 0 and rated > 0 and clauses > 0
+            ok = ok and all(more.get(r, 0) > 0 for r in FRIENDLY_READERS) and not unused
+            ok = ok and events > 0 and not wrong_names and not other and not logged
+    same = len(opp_logs) == 2 and opp_logs[0] == opp_logs[1]
+    print(f"opportunity lines equal in both runs: {same}")
+    ok = ok and same
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

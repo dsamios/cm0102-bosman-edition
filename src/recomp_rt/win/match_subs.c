@@ -165,16 +165,44 @@ static void note(Match *m, int side, uint32_t before, const char *who)
                 o->limit && o->used > o->limit ? " (over the limit)" : "");
 }
 
+/* The injury call of make_substitutions: `call 0x6e1090` at 0x6d0e3f (in 0x6d0b60, after `push 0` and `lea ecx,
+ * [esi+0x9032]`), so the return address is 0x6d0e44. A computer side's player is injured there. */
+#define INJURY_FROM_MAKE 0x006d0e44u
+
+/* The injury line of the measurement (Phase 7, (c)): the state of the side before the call, and what it made. */
+static int unused_bench(uint32_t man);
+
+static void injury_line(Match *m, int side, uint32_t before, uint32_t after, int brk, int allowed, int unused)
+{
+    const SubsOpp *o = &m->side[side];
+    const char *state = !before ? "no substitutes left" : brk ? "break" : !o->limit ? "no limit" :
+                        allowed ? "opportunity left" : "no opportunity left";
+    fprintf(stderr, "recomp: subs opportunity: injury, %s v %s, side %d (%s), minute %d (clock %d), %s, used %d of %d, "
+                    "left %u, unused bench %d, made %u\n",
+            side_name(m, 0), side_name(m, 1), side, side_name(m, side), clock_of(m->engine) / 11,
+            clock_of(m->engine), state, o->used, o->limit, before, unused, before > after ? before - after : 0);
+}
+
 /* MATCH_MAN::make_substitutions 0x6e1090, thiscall (flag), ret 4: the computer's substitutions (2.1 of the note). */
 void o_006e1090(void);
 RT_WRAP(006e1090, make_substitutions_count)
 {
-    uint32_t man = cpu.ecx;
+    uint32_t man = cpu.ecx, from = rd32(g_mem, cpu.esp);   /* at entry, [esp] is the return address */
     int side;
     Match *m = match_of_man(man, &side);
     uint32_t before = m ? rd8(g_mem, man + MAN_LEFT) : 0;
+    int injury = m && from == INJURY_FROM_MAKE && logging();
+    int brk = 0, allowed = 1, unused = 0;
+    if (injury) {
+        brk = in_break(m->engine);
+        allowed = subs_opp_allowed(&m->side[side], brk, clock_of(m->engine));
+        unused = unused_bench(man);
+    }
     o_006e1090();
-    if (m && !rt_unwinding) note(m, side, before, "computer");
+    if (m && !rt_unwinding) {
+        note(m, side, before, "computer");
+        if (injury) injury_line(m, side, before, rd8(g_mem, man + MAN_LEFT), brk, allowed, unused);
+    }
 }
 
 /* Tactics_Screen::apply_changes 0x8a80d0, thiscall (), ret 0: the human's queued substitutions on return to the

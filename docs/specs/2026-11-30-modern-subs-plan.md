@@ -141,7 +141,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
 - (b2): the opportunities left on the match tactics screen (`tactics_screen_build` 0x899ea0), in the normal and
   widescreen layouts, only for a live match with the limit. Screenshots of both.
 
-### [ ] Phase 7: checks and the measurement
+### [x] Phase 7: checks and the measurement
 
 - The gate `tests/smoke/bench_checks.sh` and the same-save checks against `main` with the default options:
   unchanged. Full CTest.
@@ -336,3 +336,34 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
     of a human match (the screen's side), a network joiner. The count is the one at the screen's build: a substitution
     queued on the screen counts only on return, as the box does.
   Next: Phase 7.
+- 2026-11-30: Phase 7 done (checks and the measurement; not committed). Build `build-modern`.
+  - Code: the injury call of `make_substitutions` (0x6d0e3f, return address 0x6d0e44) is logged under
+    `RECOMP_MODERN_SUBS_LOG` as "subs opportunity: injury": the side's state before the call (no substitutes left,
+    break, no limit, opportunity left, no opportunity left), used of limit, left, unused bench, made (`match_subs.c`).
+    Option off: no slot, no line; the tactics screen and the saves are as before.
+  - Checks: full CTest `ctest -j6` of `build-modern`: 146 of 146 pass (4 skip themselves, as before). Gate
+    `tests/smoke/bench_checks.sh build-modern ../clean-3968 build/bench-15-reference/start.sav
+    build/cm0102_recomp-before-bench-15`: PASS, 15 steps. Same-save, new game, defaults, against `main`
+    (`smoke_run.py --same-save --runs normal,again --ref-build build-subs-8/cm0102_recomp`, 14 days): PASS, the save
+    equals `main`'s and repeats. start.sav, prematch.sav and `--match` were not re-run in this phase.
+  - Human match: `tests/smoke/subs_opportunity_run.py build-modern/cm0102_recomp ../clean-3968 OUT --dir FIXTURES`
+    (new; prematch15s.sav with `modern_substitutions = on`, `substitutions = 5`, `bench_size = 9`; the fixture keeps its
+    own 15 from 15, so the limit of 3 comes from the option at kick-off). PASS: Arsenal limit 3; play opportunities 1
+    (19'), 2 (47'), 3 (77'); the half-time visit a break, counted at 2 (not counted); the tactics line 3, 2, 1, 0; Arsenal
+    total 3 of 3 and 1 at breaks; the visit with no opportunity left queued nothing (the dump reads "Opportunities left:
+    0", the bench player stayed on the bench); full time, no message box. The first attempt failed on the test, not the
+    game: the bench rows shift as players come on, and a target slot had been sent off. Its steps and checks are fixed.
+  - Opportunity checks (`modern_subs_run.py`, now also `--natural`: the computer makes its own substitutions): each
+    total equals its counted play opportunities (breaks and "same stoppage" are not counted), no side is over its limit,
+    the two runs log the same opportunity lines. England, 45 days, both runs of the same save, no message box:
+    forced (`RECOMP_SUBS15_FORCE=5`, `--expect eng_prm=9/5`): 2196 matches, 4383 computer sides, 474 ended with the
+    opportunities used up and substitutes left, 36 computer injuries (none at the limit), readers and expects pass.
+    Natural (`--natural`): 2207 matches, 4406 computer sides, 764 (17 %) ended with the opportunities used up and
+    substitutes left, 171 computer injuries, none at the limit, none with no substitute left.
+  - (c), for the user: in this sample a computer side that used up its opportunities and still had substitutes did not
+    play an injury with 10 men: every computer injury came while the side had an opportunity left, and the substitute
+    was made. The sample is one league set (England 2001/02, 45 days, twice the same run) and 171 injuries, so it is a
+    small sample of injuries; a grouping rule (Phase 8) is not needed on this evidence. The user decides.
+  - Logs: the checker's first run flagged every total of a side with no limit (a friendly, limit 0) as wrong; fixed
+    (limited sides only) and re-checked on the same logs: no problem in either run.
+  Next: Phase 8 only if the user asks (the measurement above); the phases are otherwise done.
