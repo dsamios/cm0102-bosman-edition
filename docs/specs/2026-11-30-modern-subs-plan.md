@@ -50,7 +50,7 @@ Each phase is one session. Run `/clear` between phases and start the next with:
 
 ## Phases
 
-### [ ] Phase 1: where a fixture gets its counts (research only, no code)
+### [x] Phase 1: where a fixture gets its counts (research only, no code)
 
 Answer, with addresses, in a section of a new research note `docs/research/2026-11-30-modern-subs.md`:
 1. Does every fixture get its substitutes word (`+0x4d`) through one of the four wrapped setters? Scan the writes
@@ -82,6 +82,10 @@ Output: the research note, and the rule for the code as a short table (competiti
   docs/TESTING.md if a check is added.
 - Log line (an existing switch or a new `RECOMP_MODERN_SUBS_LOG`): per new fixture, the competition file and the
   counts it got and from where (table, counts, friendly pair, own).
+- From Phase 1 (research note, "Rule for the code"): a stage's wrap must not override again after 0x48f2d0
+  deferred to the parent; the friendly test needs `[0xae2c74]` not null; cover the fixtures made without the
+  wraps that the game plays: UsaMls 0x908c27/0x908d7a, `season_mls.c` make_season, WcEuropeLeague 0x91ddf4,
+  WcSouthAmericanLeague 0x9225c1.
 
 ### [ ] Phase 3: checks
 
@@ -116,3 +120,21 @@ choice.
   above (game's own lookup, `build-subs-8/subs2026/list.c`); `Friendly::is_friendly_competition` 0x5c6710 and its
   call pattern at 0x48f17a..0x48f18c read in the original; Law 3 friendly limits (2025/26 Law 3; IFAB changes
   2026/27) found on the web, to read in full in Phase 4.
+- 2026-11-30: Phase 1 done (research only): `docs/research/2026-11-30-modern-subs.md`, section "Phase 1".
+  1. Not every fixture passes the four wraps. Setter calls: 0x51b72b, 0x51cde0, 0x6837ae (and 0x48f2f4, a stage
+     deferring to its parent). Copies keep their source's word (13 callers of add_fixture 0x5aa680). Fixtures that
+     the game plays with counts written by their maker: friendlies (0x5c6272, already hooked), the MLS season
+     (0x9087eb..0x908822; `season_mls.c:534`), the 2001 World Cup qualifiers of Europe (0x91dbdf..0x91dc0b) and
+     South America (0x9223be..0x9223ec). So the option misses the MLS regular season today (its 2026/27 pair is
+     5 from 9). EuroChampQual's historic fixtures (1998/99) are all played before the start.
+  2. The friendly test holds: single and international friendlies carry `[Friendly+4]` (0x5c616b); MiniCup and
+     MiniLeague take one of the last 127 records (0x5c5bf4..0x5c5c1d) and have no stages; B and Under 21 matches
+     copy the senior friendly's word (0x7e6773..0x7e6785). Stages defer to the parent in 0x48f2d0, and today the
+     outer wrap's second override writes nothing only because `cup_stage`/`league_stage` have no row.
+  3. Friendlies and friendly tournaments are 9 and 9 (0x5c625e..0x5c6272, 0x765ca8, 0x766635). The own counts of
+     the 62 competitions without a full 2026/27 pair come from a rules report of the first day (2001, all
+     nations, build-subs-8): `tests/seasons/rules_report_check.py --run build-subs-8/cm0102_recomp ../clean-3968
+     --year 2001 --start-only --nations all` (report complete, 169 competitions; "no expected file" only).
+     Mostly 3 from 7 (World Cup, qualifiers, Brazil state leagues) or 3 from 5.
+  4. The joiner runs only `run_network_client` 0x7fdc00 (0x81fe16): only the host's options count.
+  Left for Phase 2: the items "From Phase 1" above, and the option names with the user. Next: Phase 2.

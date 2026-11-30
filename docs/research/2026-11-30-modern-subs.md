@@ -1,0 +1,200 @@
+# Modern substitution rules (research, 2026-11-30)
+
+Research for [the modern subs plan](../specs/2026-11-30-modern-subs-plan.md). No code changed. Read in the clean
+3.9.68 cm0102.exe with `tools/research/orig.py` (`dis`, `scan`, `calls`), unless a line says otherwise.
+
+Words: a fixture holds its counts in the word `+0x4d`: the bench (named substitutes) in bits 0 to 3, the
+substitutes used in bits 4 to 7. A competition holds its own pair at `+0x49` (bench) and `+0x4a` (substitutes
+used). "The wraps" are the four wraps of `src/recomp_rt/win/season_kind_subs.c` (Comp 0x48f2d0, AusNsl
+0x4124e0, FraCup/FraLgeCup 0x5bb100, GreCup 0x5ea3d0). "The friendly hook" is `rt_friendly_fixture_subs`, which
+`tools/recomp/bench_friendly.py` calls at 0x5c6272. Both run `override_fixture`.
+
+## Phase 1: where a fixture gets its counts
+
+### 1. Paths that make a fixture
+
+Every fixture goes into the fixture list through `FIXTURE_MANAGER::add_fixture` 0x5aa680. That function sets
+only bit 11 of the word (0x5aa72e..0x5aa770) and never touches the counts. So the question is where each caller's
+fixture got its low byte. `orig.py calls 5aa680` lists 31 calls in 20 functions (A, B and C below cover all of them). `orig.py scan 4d` lists every
+write of `+0x4d`; the stack-built fixtures are written with other displacements (`[esp + base + 0x4d]`), so each
+caller was also read where it builds its fixture. A small reachability check over the `dis` output confirmed,
+for the builders below, that no path reaches the add without passing the setter or the copy.
+
+The setter slot is vtable `+0x7c`. Its only calls are 0x48f2f4 (inside 0x48f2d0, see "Stages" below), 0x51b72b,
+0x51cde0 and 0x6837ae. Every competition class read here holds 0x48f2d0 in that slot: MiniCup 0x96d8ac,
+MiniLeague 0x96d94c, Friendly 0x96ae7c, Cup_Stage 0x969468, League_Stage 0x96d0f0, UsaMls 0x970844.
+
+**A. The setter fills the counts (the wraps see these):**
+
+| Caller | Setter call | Adds | Note |
+|---|---|---|---|
+| `Cup::process_fixture` 0x51a150 | 0x51b72b | 0x51bb73, 0x51bf7e | after the call only bits 8, 9 and 11 change (0x51b751) |
+| `Cup::create_tie_fixtures` 0x51cb90 | 0x51cde0 | 0x51cf58, 0x51d296 | after the call only bit 10 (0x51cdfc, 0x51ce03) |
+| `League::create_fixtures` 0x6835c0 | 0x6837ae | 0x683a55, 0x683dee | after the call only bits 8, 9, 11 (0x683a1f..0x683a43) |
+
+**B. A copy of a fixture that exists (it keeps the word of the fixture it copies):**
+
+| Caller | Copy | Add | What it is |
+|---|---|---|---|
+| `Cup::process_fixture` 0x51a150 | 0x51a803..0x51a81c, 0x51ac80..0x51ac8f (from the fixture argument) | 0x51aecc | second leg or replay of the processed fixture |
+| `Cup::move_round_fixtures_to_set_dates` 0x51ebe0 | 0x51edcd..0x51edda | 0x51f078 | moved fixture |
+| `FinanceTable::daily_update` 0x59b9c0 | the stored fixture itself, removed (0x5abc30) and added again | 0x59bc74, 0x59bec3 | new venue |
+| `FIXTURE_MANAGER::add_fixture` 0x5aa680 | itself (0x5aa978, 0x5aab96) or a copy (0x5aaa0a) | 0x5aa978, 0x5aaa33, 0x5aab96 | date clash |
+| `reschedule_club_fixtures_near_date` 0x5abb10 | the stored fixture (0x5abbc6, then 0x5abbdc) | 0x5abbdc | new date |
+| `resolve_same_day_clash` 0x5ae380, `move_nearby_club_fixtures` 0x5ae9d0 | copies at 0x5ae3fc, 0x5ae40c, 0x5aeb18, 0x5aecdd | 0x5ae507, 0x5ae56a, 0x5ae5e6, 0x5aec1c, 0x5aedd6 | new date |
+| `League::move_fixtures_for_tv` 0x685640 | 0x685aa9..0x685ab6 | 0x685c79 | new date |
+| `MANAGER_MANAGER::handle_fa_request` 0x6a9e60 | 0x6aa40e..0x6aa428 | 0x6aa45f | new date |
+| `MATCH_DAY::MATCH_DAY` 0x6b3c10 | 0x6b3d2d..0x6b3d42 | 0x6b3d71 | postponed match |
+| `match_day_apply_match_result` 0x6b5f00 | 0x6b602a..0x6b6041 (the fixture in the match record) | 0x6b6096 | abandoned match (`+0x47 == 0xfd`, 0x6b6021) played again; only bits 12 and 13 change (0x6b6066) |
+| `ReserveComp::add_b_or_under21_fixture` 0x7e6720 | 0x7e6767..0x7e6785 | 0x7e6a48 | B or Under 21 match the day before a senior friendly (see 2) |
+| `ReserveComp::schedule_reserve_fixtures` 0x7e6380 | 0x7e6503..0x7e6512 | 0x7e665d | reserve match from a senior fixture; for Belgium (nation key 0x9cf244) the low byte becomes 0x44, 4 named and 4 used (0x7e662f..0x7e6648) |
+
+**C. The caller writes the counts itself, from `+0x49`/`+0x4a` or a constant (the wraps do not see these):**
+
+| Caller | Write | Add | Matches the game plays? |
+|---|---|---|---|
+| `Friendly::process_friendly_reply` 0x5c5f40 | 0x5c625e..0x5c6272: low byte 0x99, 9 named and 9 used | 0x5c628b | yes, every friendly. The friendly hook already covers it. |
+| `UsaMls::create_season_fixtures` 0x9086e0 | 0x9087eb..0x908822 packs `+0x49`/`+0x4a` into the prototype (`[esp+0x81]` = fixture `[esp+0x34]` + 0x4d) | 0x908c27, 0x908d7a | **yes**: the MLS regular season |
+| the fork's MLS season of 2002 on (`src/recomp_rt/win/season_mls.c:534`, `make_season`) | the same packing in C | `season_mls.c:552` | **yes**, in a season game |
+| `WcEuropeLeague::add_fixed_result` 0x91db60 | 0x91dbdf..0x91dc0b | 0x91ddf4 | **yes**: the 2002 World Cup qualifiers of Europe (`load_2002_campaign` 0x91b760, years 2000 and 2001 only, 0x91dbba..0x91dbc8). A date after today is added unplayed (0x91ddab..0x91dde3). |
+| `WcSouthAmericanLeague::add_fixed_fixture` 0x922350 | 0x9223be..0x9223ec | 0x9225c1 | **yes**: the South American qualifiers (`load_2002_campaign` 0x9216d0, same years and the same date test 0x92258c..0x9225b0) |
+| `EuroChampQual::add_historic_fixture` 0x582ef0 | 0x582f6f..0x582f9b | 0x583184 | no: years 1998 and 1999 only (0x582f43..0x582f58), all before any start |
+
+So, apart from friendlies, four paths make fixtures that the game plays without the wraps: the MLS season (original
+and fork) and the World Cup qualifiers of Europe and South America that remain on the first day. Under any option
+they keep the competition's own counts. UsaMls has a 2026/27 row in the rules table (5 used, bench 9), so today the
+option already misses the MLS regular season. The two World Cup qualifier classes have no row; with the gap
+filling of Phase 2 they would miss the counts `substitutions` / `bench_size` unless the code covers them.
+
+Copies (B) need nothing: the copy keeps the counts that its source got when it was made. The reserve fixtures
+copy a senior fixture (Belgium: 4 and 4). The plan does not name reserve matches, so Phase 2 leaves them as they
+are (they follow the senior fixture they copy).
+
+**Stages.** `Comp::set_fixture_substitutes` 0x48f2d0 does not pack when the competition is a stage: when
+`[comp+0x44]` is not 0xff and the competition table `[0xadadfc]` holds an object for the stage's record id
+(`[[comp+4]]`), it calls that object's `+0x7c` with the same fixture and returns (0x48f2d0..0x48f2f7). The stage
+constructors set `+4` to the record they get and `+0x44` to the stage number (`Cup_Stage::Cup_Stage` 0x522e40,
+0x522e5b; `League_Stage::League_Stage` 0x68b173, 0x68b206) and copy the parent's `+0x49`/`+0x4a` (0x522ea5..0x522ebf,
+0x68b24d..0x68b261). So a stage's fixture takes the parent's counts. With the wraps this runs as: wrap(stage) ->
+wrap(parent) -> original packs, `override_fixture(parent)` -> back in wrap(stage), `override_fixture(stage)`.
+The stage's file is `cup_stage` or `league_stage`, which has no row, so today the second call writes nothing.
+**For Phase 2 this matters:** with gap filling, the second call would put `substitutions` / `bench_size` over the
+parent's 2026/27 counts. Phase 2 must skip the override of the outer call when 0x48f2d0 deferred (the same test as
+0x48f2d0..0x48f2e9), or resolve a stage to its parent before the lookup.
+
+### 2. Friendlies
+
+`Friendly::is_friendly_competition` 0x5c6710 (thiscall on the Friendly object, argument a competition record):
+true when the record is the Friendly object's own `[this+4]` (0x5c6714..0x5c6719), or its id `[rec]` is at least
+`[0xae2378] - 0x7f` (0x5c6723..0x5c6733). The original calls it with the global Friendly object `[0xae2c74]`
+after a null test (0x48f17a..0x48f18c, also 0x5aaaef..0x5aaafe). Phase 2 must make the same null test.
+
+- `Friendly::Friendly` 0x5c1f80 sets `[this+4]` to the record of key 0x9cf668 (0x5c20db..0x5c2102) and
+  `[this+0xaf]` to `[0xae2378] - 0x7f`, the first friendly record (0x5c2105..0x5c210d).
+- **A single friendly** (pre-season friendlies and tours, a friendly the human arranges or accepts):
+  `process_friendly_reply` puts `[Friendly+4]` into the fixture's record `+0x14` (0x5c6166..0x5c616b, fixture at
+  `[esp+0x14]`, 0x5c6262), so the test is true by its first branch. The friendly hook gets the Friendly object
+  (`ebp`) as the competition: every call of the hook is a friendly. Its callers reach it through 0x5c25fa (the
+  friendlies that the game arranges), 0x4746fc (the invitation screen), 0x784326 (`NewsItem::auto_respond`) and
+  0x5cc241.
+- **International friendlies** of national teams: `Friendly::arrange_international_friendlies` 0x5cbdf0 calls
+  `process_friendly_reply` at 0x5cc241, so they are single friendlies as above. When both nations have a
+  reputation above 2499, `add_fixture` adds a B or Under 21 match the day before (0x5aaaef..0x5aab09, only when the
+  senior fixture is a friendly) through 0x7e6720. That match has the record of key 0x9cf794 (B) or 0x9cf798
+  (Under 21) (0x7e688c..0x7e68c1, 0x7e6988..0x7e69b5), which is not a friendly record, but it copies the senior
+  fixture's word (0x7e6773..0x7e6785) and changes only bits 8 and 9 (0x7e68b0, 0x7e69a4). So it takes the
+  friendly pair from the senior friendly with no code of its own.
+- **A friendly tournament** (MiniCup, MiniLeague): `Friendly::process_tournament_replies` 0x5c5820 builds the
+  competition with record index `[Friendly+0xaf] + [tournament+0x64]` (0x5c5bf4..0x5c5c1d), one of the last 127
+  records, and puts the object into `[0xadadfc]` at that index (0x5c5db0..0x5c5dcb). `MiniCup::MiniCup` 0x765bf0
+  and `MiniLeague::MiniLeague` 0x766500 set `+0x44` to 0xff (0x765c77, 0x7665f3), so they have no stages and the
+  setter packs for them directly; their fixtures come from `Cup::create_tie_fixtures` and
+  `League::create_fixtures` through the wraps, with the MiniCup or MiniLeague object as the competition. The test
+  is true by its second branch. A loaded game makes them again in `Friendly::load_from_temp_file` 0x5c8a00
+  (0x5c8c88, 0x5c8ccf).
+- The fork's new competition records go before the friendly records and add their count to `[0xae2378]`
+  (docs/research/2026-10-18-new-comp-records.md, recommended design 1 and 2), so the last 127 are still the
+  friendly records.
+
+Rule for the code: a fixture is a friendly when it comes through the friendly hook, or when the wraps' competition
+gives `is_friendly_competition([0xae2c74], [comp+4])` true (with `[0xae2c74]` not null). A stage never needs the
+test (friendly tournaments have none, and stages defer as in 1).
+
+### 3. The counts before `override_fixture`
+
+The setters pack what the competition holds at `+0x49`/`+0x4a` (0x48f2fa..0x48f32d), except for the fixed values
+of three setters: FraCup and FraLgeCup name 5 when the fixture's round word `+0x30` is 0x96 (0x5bb104..0x5bb119),
+and GreCup writes 0x37 (7 named, 3 used) or, in round 10, 0x77 (7 and 7) (0x5ea3d4..0x5ea3fc). `Comp::Comp` gives 5 named and 3 used (0x48c5c9,
+0x48c5cd), and most class constructors set their own pair after it (`orig.py scan 49 4a` lists 354 byte writes,
+for example 7 named at 0x401b2e, 4 named at 0x411d70). Friendly paths:
+
+| Fixture | Named, used | Where |
+|---|---|---|
+| A single friendly, an international friendly | 9, 9 | 0x5c625e..0x5c6272 (the word, not the Friendly object's own 5 and 3) |
+| MiniCup, MiniLeague | 9, 9 | 0x765ca8..0x765cb4, 0x766635..0x76663a |
+| B or Under 21 before a senior friendly | the senior's: 9, 9 | 0x7e6773..0x7e6785 |
+| Stage | the parent's | 0x48f2d0 defers; constructors copy (1) |
+
+To get the counts of the competitions that have no 2026/27 pair, the rules report (which prints `+0x4a` and
+`+0x49` of each competition the game holds) was run on the first day of a 2001 base game with every nation:
+`python3 tests/seasons/rules_report_check.py --run build-subs-8/cm0102_recomp ../clean-3968 --year 2001
+--start-only --nations all` (the subs-15 build of 2026-11-30; the run ends "no expected file", as there is none
+for this pair, and the report is complete: 169 competitions on 2001-07-14). In a 2001 game with fixed rules the
+season kind does not change them (`active()` in season_kind_subs.c), so these are the constructors' values.
+Joined with `build-subs-8/subs2026/all.tsv` (the 2026/27 pair of each class): 107 competitions have both counts,
+10 one, 52 neither.
+
+Neither 2026/27 count (52). Unless a line says otherwise, 3 used from 7 named:
+
+| Used, named | Competitions |
+|---|---|
+| 3 from 7 | World Cup, World Cup qualifiers of Africa, Asia, CONCACAF, Europe, Oceania and South America, European Championship, Confederations Cup, Copa America (`goldcup`), Oceania Nations Cup, Olympic Games, Club World Championship, Intercontinental Cup, Inter-American Cup, Copa Mercosur, Intertoto Cup, Asian Super Cup, Brazilian Champions Cup, the Brazil state leagues of Bahia, Central, Goiás, North, Northeast, Paraná, Pernambuco, Santa Catarina and São Paulo, Croatian Second Division South, Polish League Cup, Spanish Lower Division |
+| 3 from 5 | Asian Cup Winners' Cup, Merconorte Cup, Irish First Division, Leinster Senior Cup, Irish League Cup, Munster Senior Cup, Japanese Super Cup, Korean FA Cup, Korean League Cup, MLS All-Stars, Welsh League Cup, Welsh Premier Cup, the Friendly object, 'B' International, Reserve, Under 21 International |
+| 5 from 7 | Irish Super Cup |
+| 3 from 6 | German League Cup |
+| 3 from 4 | Belgian Third Division |
+| 3 from 3 | French League Cup (5 named in its final), Northern Irish First Division |
+
+The Friendly, 'B' International, Reserve and Under 21 objects never pack a fixture of their own: their fixtures
+come from 0x5c5f40, 0x7e6720 and 0x7e6380 (1 and 2).
+
+One 2026/27 count (10): the table gives the bench of African Cup of Nations (12), Minas Gerais and Rio de Janeiro
+state leagues (12), French Champions Trophy (9), Irish Presidents Cup (9), Irish Premier Division (9), Northern
+Irish Charity Shield (10) and US Open Cup (9), and the substitutes used of the Japanese Emperor's Cup (5) and the
+Welsh Cup (5). Their own pair: 3 from 7 (the first three), 3 from 3 (Charity Shield), 3 from 5 (the rest).
+
+So with the plan's Phase 3 run (`substitutions = 5`, `bench_size = 9`): the World Cup and the Brazil state
+leagues 5 from 9, the African Cup of Nations 5 from 12, the French Champions Trophy 5 from 9, the Japanese
+Emperor's Cup 5 from 9.
+
+### 4. Network games
+
+The host makes every fixture and plays every match. The joiner holds no game: after a good join it runs only
+`ScreenManager::run_network_client` 0x7fdc00 until it leaves (0x81fe16..0x81fe2a). Its calls are the network,
+`Display::process_command_packet` 0x564080 and the screen, sound and input code; none reads a fixture or the
+match engine. No packet opcode carries a file, a save or records
+(docs/research/2026-10-27-network-code-reading.md, sections 3 and 6). So the counts of a network game are the
+host's options; the joiner's settings file plays no part.
+
+### Rule for the code (Phase 2)
+
+With `modern_substitutions` on:
+
+| Fixture | Counts |
+|---|---|
+| A friendly: the friendly hook, or a MiniCup / MiniLeague (test of 2) | the friendly pair (`friendly_substitutions`, `friendly_bench`, default 15 and 15) |
+| B or Under 21 match before a senior friendly | the senior friendly's (copied, no code) |
+| Any other competition, the table has a 2026/27 count | that count |
+| Any other competition, no 2026/27 count | `substitutions` / `bench_size` when set (not `competition`) |
+| Neither | the competition's own (see 3) |
+| A stage (0x48f2d0 deferred) | the parent's result; no second override |
+| A copy (B of 1) | unchanged |
+| MLS season, World Cup qualifiers of 2001 (C of 1) | not covered today; Phase 2 should add them (see below) |
+
+Substitutes used never above the bench. With the option off, nothing changes.
+
+For the paths of C, Phase 2 can call `override_fixture` with the competition and the fixture just before each add:
+0x908c27 and 0x908d7a (UsaMls, `esi` the competition, fixture `[esp+0x34]`), `season_mls.c` before line 552,
+0x91ddf4 (WcEuropeLeague, `esi`, `[esp+0x18]`) and 0x9225c1 (WcSouthAmericanLeague, `esi`, `[esp+0x14]`), in the
+way `bench_friendly.py` hooks 0x5c6272. EuroChampQual's historic fixtures are all played before the start and need
+nothing.
