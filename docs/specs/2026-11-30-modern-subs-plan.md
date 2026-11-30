@@ -1,0 +1,118 @@
+# Modern substitution rules: phase plan
+
+Goal: one option gives a 2001/02 game today's substitution rules from the first day. Every competition with a
+2026/27 count in the rules table uses it; a competition without one uses the player's counts; friendlies have a
+count pair of their own, 15 named and 15 used by default. Later, the game may also limit how substitutions are made
+(stoppages), after research and the user's choice (Phase 4).
+
+Background: the option `modern_substitutions` ("2026/27 subs rules") exists. With it on, `override_fixture`
+(`src/recomp_rt/win/season_kind_subs.c`) gives each new fixture the 2026/27 counts of its competition
+(`season_subs_rule(2026, file)`), after the game's own setters `Comp::set_fixture_substitutes` 0x48f2d0,
+`AusNsl` 0x4124e0, `FraCup`/`FraLgeCup` 0x5bb100 and `GreCup` 0x5ea3d0. A count missing from the table keeps the
+competition's own (the original's 3 used from 5 named in most), and the counts `substitutions` and `bench_size` are
+ignored. On 2026-11-30, with the table of the game folder: of 184 competition classes, 113 get both counts, 11 one,
+60 neither (`build-subs-8/subs2026/all.tsv`, made with the game's own lookup). Among the 60: the World Cup and
+other national team tournaments, the Brazil state leagues, Irish and Welsh cups, competitions that no longer exist,
+and the generic classes (Cup, League, MiniCup, MiniLeague, Friendly, ...), which friendlies use.
+
+Builds on the bench of 15 and up to 15 substitutions (merged into the fork's `main` 2026-11-30,
+[2026-11-27-subs-15-plan.md](2026-11-27-subs-15-plan.md)).
+
+Each phase is one session. Run `/clear` between phases and start the next with:
+
+> Read docs/specs/2026-11-30-modern-subs-plan.md and do Phase N. Follow its rules.
+
+## Decisions of the user
+
+- 2026-11-30: option 2 of three: a count pair of its own for friendlies, and the counts `substitutions` and
+  `bench_size` fill the gaps of the 2026/27 rules for every other competition (the table's count wins where there
+  is one).
+- 2026-11-30: friendlies default to 15 named and 15 used. International friendlies the same as club friendlies
+  ("let's not create more complex stuff"), although Law 3 of 2026/27 allows 8 (11 by agreement) in national A team
+  friendlies.
+- 2026-11-30: consider how substitutions are made (Phase 4).
+- 2026-11-30: the friendly pair and the gap filling apply only while `modern_substitutions` is on, so a game with
+  the default options plays and saves as now.
+
+## Rules for every phase
+
+- Branch `modern-subs` (from `main` 8fb2437c). Do not commit or push without the user's approval; offer one commit
+  per phase, with no attribution lines. PRs go to the fork: `gh pr ... --repo dsamios/cm0102-bosman-edition`.
+- Read the original before relying on a function (CLAUDE.md): `~/.venvs/cm0102/bin/python tools/research/orig.py
+  dis|scan|calls ...`. Cite addresses.
+- Use the words of GLOSSARY.md: bench, substitutes used, fixture, option, options screen, settings file.
+- Must stay true: with the default options, the game plays and saves exactly as `main`
+  (`tests/smoke/bench_checks.sh` and the same-save checks of docs/TESTING.md). Saves stay readable by older builds.
+- At most 16 test games at once; watch the disk (the same-save checks fill it when too many run).
+- Never commit CM0102.iso, cm0102_3968.exe or any part of the original game.
+- At the end of a phase: append a dated entry to "Progress" (what changed, commands and results, what is left),
+  tick the phase, and tell the user the next phase number.
+
+## Phases
+
+### [ ] Phase 1: where a fixture gets its counts (research only, no code)
+
+Answer, with addresses, in a section of a new research note `docs/research/2026-11-30-modern-subs.md`:
+1. Does every fixture get its substitutes word (`+0x4d`) through one of the four wrapped setters? Scan the writes
+   of `+0x4d` (`orig.py scan 4d`) and the calls of vtable `+0x7c`. List any path that makes a fixture without them
+   (it would keep the original's counts under any option).
+2. Friendlies: the original tells them apart with `Friendly::is_friendly_competition` 0x5c6710 (read 2026-11-30):
+   true when the competition record is the Friendly object's own (`[this+4]`, 0x5c6714..0x5c6719) or its id
+   (`[rec]`) is at least the record count `[0xae2378]` minus 0x7f, one of the last 127 slots that friendly
+   tournaments use (0x5c6723..0x5c6733). Callers pass the global Friendly object `[0xae2c74]` and the
+   competition's record `[comp+4]` (0x48f17a..0x48f18c). Check that this holds for the competition the setter
+   gets: a single friendly, a friendly tournament (MiniCup, MiniLeague) and its stages (0x48f2d0 may defer to the
+   parent), and international friendlies of national teams.
+3. Which counts the setters write before `override_fixture` for the generic classes and for friendlies (the
+   original's defaults: `Comp::Comp` 0x48c5c9 named 5, 0x48c5cd used 3; others may differ).
+4. Network games: the host makes the fixtures; confirm the joiner reads the counts from the fixture, so only the
+   host's options count.
+Output: the research note, and the rule for the code as a short table (competition kind -> counts).
+
+### [ ] Phase 2: the friendly counts and the gap filling (code)
+
+- Two new options (names to settle with the user): `friendly_substitutions` and `friendly_bench`,
+  `competition|0..15`, default 15. Rows on the options screen next to "2026/27 subs rules", with help text that
+  says they act only while it is on.
+- `override_fixture`: with `modern_substitutions` on, a friendly (Phase 1 test) takes the friendly pair; any other
+  fixture takes the table's 2026/27 count where there is one, else `substitutions` / `bench_size`, else its own.
+  Substitutes used never above the bench (as now). Put the choice in a pure function so a ctest can check every
+  case without a game.
+- Help texts: `modern_substitutions` no longer "overrides manual counts" (options.c, options_screen.c), CHANGELOG,
+  docs/TESTING.md if a check is added.
+- Log line (an existing switch or a new `RECOMP_MODERN_SUBS_LOG`): per new fixture, the competition file and the
+  counts it got and from where (table, counts, friendly pair, own).
+
+### [ ] Phase 3: checks
+
+- The gate `tests/smoke/bench_checks.sh` and the same-save checks against `main` (new game, start.sav,
+  prematch.sav, `--match`) with the default options: unchanged.
+- A run with `modern_substitutions` on, `substitutions = 5`, `bench_size = 9`, the friendly pair at 15: every
+  logged fixture has the counts of the Phase 2 rule (World Cup and Brazil state leagues 5 from 9, La Liga 5 from 12,
+  friendlies 15 from 15), repeatable, no message box. Pre-season friendlies with 12 or more who came on still pass
+  the readers of extension rows (as `tests/smoke/subs15_run.py`).
+- Full CTest.
+
+### [ ] Phase 4: how substitutions are made (research only, then the user's choice)
+
+Today only the two counts are enforced (bench, substitutes used, `MATCH_MAN +0x17`). Law 3 also limits how:
+1. Read the 2026/27 Law 3 text and write down the rules that a match of the game can meet: at most 3 substitution
+   opportunities a team during play, half-time and the breaks before extra time not counted; extra time: an extra
+   opportunity, and a sixth substitute where the competition allows it; friendlies of national A teams 3
+   opportunities. Concussion substitutes have no place in the game (no concussions); say so.
+2. Read the code: the tactics screen queue and its apply on return to the match (`queue_substitution` 0x8ac100, the
+   drag test 0x89cdf5..0x89ce09, apply 0x8a8630 at 0x8a8657..0x8a8927 and 0x8a80d0); the computer's
+   `make_substitutions` 0x6e1090 (called at 0x6d0e3f, 0x6d1647): how many substitutions one call makes, and when it
+   is called; how the engine knows half-time and extra time; what a network joiner does.
+3. Options for the user, each with what it costs: for example (a) count an opportunity at each return from the
+   tactics screen that brings on at least one player, and at each call of the computer that does; (b) a line on the
+   tactics screen with the opportunities left; (c) the computer groups its substitutions; (d) leave as now.
+Output: a section in the research note; no code until the user chooses. Implementation phases follow from the
+choice.
+
+## Progress
+
+- 2026-11-30: plan written (branch `modern-subs` from `main` 8fb2437c). Facts used: the 2026/27 coverage count
+  above (game's own lookup, `build-subs-8/subs2026/list.c`); `Friendly::is_friendly_competition` 0x5c6710 and its
+  call pattern at 0x48f17a..0x48f18c read in the original; Law 3 friendly limits (2025/26 Law 3; IFAB changes
+  2026/27) found on the web, to read in full in Phase 4.
