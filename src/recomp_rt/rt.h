@@ -603,6 +603,7 @@ uint32_t rt_season_text_format(uint32_t original);
  * these. In the base game each gives the original's value. */
 uint32_t rt_club_world_annual(void);
 uint32_t rt_mls_round_flags(uint32_t flags);   /* season_mls.c */
+void rt_subs_opp_match_start(uint32_t engine);  /* match_subs.c: substitution opportunities, from init_match */
 uint32_t rt_club_world_step(uint32_t original);
 uint32_t rt_oceania_step(uint32_t original);
 uint32_t rt_club_world_month(uint32_t original);

@@ -80,6 +80,8 @@ static void check_defaults(void)
     CHECK(options_enum(OPT_SUBSTITUTIONS) == 0);
     CHECK(options_enum(OPT_BENCH_SIZE) == 0);
     CHECK(options_bool(OPT_MODERN_SUBSTITUTIONS) == 0);
+    CHECK(options_enum(OPT_FRIENDLY_SUBSTITUTIONS) == 16 && !strcmp(options_string(OPT_FRIENDLY_SUBSTITUTIONS), "15"));
+    CHECK(options_enum(OPT_FRIENDLY_BENCH) == 16 && !strcmp(options_string(OPT_FRIENDLY_BENCH), "15"));
     CHECK(options_enum(OPT_DATABASE) == DATABASE_3960);
     CHECK(!strcmp(options_string(OPT_DATABASE), "3.9.60"));   /* item 11 of 0.6.1: the original data */
     CHECK(options_enum(OPT_SEASON) == 0 && !strcmp(options_string(OPT_SEASON), "2001/02"));
@@ -354,6 +356,10 @@ int main(void)
             CHECK(options_set(oid, "5") == 1 && options_enum(oid) == 6);
             CHECK(options_set(oid, "15") == 1 && options_enum(oid) == 16);  /* the bench of 15 */
             CHECK(options_set(oid, "16") == 0 && options_enum(oid) == 16);
+        } else if (oid == OPT_FRIENDLY_SUBSTITUTIONS || oid == OPT_FRIENDLY_BENCH) {
+            CHECK(options_set(oid, "competition") == 1 && options_enum(oid) == 0);  /* the game's 9 */
+            CHECK(options_set(oid, "7") == 1 && options_enum(oid) == 8);
+            CHECK(options_set(oid, "16") == 0 && options_enum(oid) == 8);
         } else if (!strcmp(options_name(oid), "season")) {
             CHECK(options_set(oid, "2026/27") == 1 && options_enum(oid) == 25);
         } else {

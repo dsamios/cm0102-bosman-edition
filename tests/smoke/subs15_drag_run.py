@@ -87,7 +87,7 @@ def steps(leg):
         + drags(SECOND, "b") + confirm("b", 2) + ["wait label:Resume 4000", "1500 click 45 120"] + END)
 
 
-def play(program, game, folder, run, script, seed="1", switches=None, timeout=1200):
+def play(program, game, folder, run, script, seed="1", switches=None, timeout=1200, settings=None, save=SAVE):
     """Plays SAVE (from folder) in widescreen with the steps script, in the folder run (user, home, shots), with the
     log switches and the test switches {name: value}; each dump also as a .png (sips). Shared with
     tests/smoke/subs15_events_run.py. Returns (exit code or "timeout", stderr, shots folder)."""
@@ -95,8 +95,8 @@ def play(program, game, folder, run, script, seed="1", switches=None, timeout=12
     user, home, shots = (os.path.join(run, d) for d in ("user", "home", "shots"))
     for d in (user, home, shots):
         os.makedirs(d)
-    shutil.copyfile(os.path.join(folder, SAVE), os.path.join(user, SAVE))
-    fixtures.write_settings(user, "widescreen", [("bench_size", "9")])
+    shutil.copyfile(os.path.join(folder, save), os.path.join(user, save))
+    fixtures.write_settings(user, "widescreen", settings or [("bench_size", "9")])
     env = dict(os.environ, HOME=home, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", RECOMP_NO_BOX="1",
                RECOMP_SCREEN_LOG="1", RECOMP_USER_DIR=user, RECOMP_FIXED_CLOCK="1", RECOMP_SCRIPT_SOFT_WAIT="1",
                RECOMP_BENCH_RECORD_LOG="1", RECOMP_SUBS15_LOG="1",

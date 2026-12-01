@@ -280,6 +280,7 @@ static void tactics_add_labels(int area, int with_condition)
 }
 
 void o_00899ea0(void);
+void rt_subs_opp_tactics_line(uint32_t screen);   /* match_subs.c */
 
 /* The tactics screen build, a screen node function. */
 RT_WRAP(00899ea0, tactics_build)
@@ -300,6 +301,8 @@ RT_WRAP(00899ea0, tactics_build)
     int area = cols.area;
     columns_off();
     if (!rt_unwinding && area >= 0) tactics_add_labels(area, !condition_view);
+    /* The Tactics_Screen is slot 0 of the node (the builder reads it first, 0x899fed..0x89a040). */
+    if (!rt_unwinding) rt_subs_opp_tactics_line(node_slot(0));
 }
 
 /* --- The Player Ratings view. --- */

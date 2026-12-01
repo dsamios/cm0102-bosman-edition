@@ -84,21 +84,35 @@ The first command checks each file against [`tools/clean_files/manifest.tsv`](to
 
 To play 2001/02 with each competition's **2026/27 substitution and bench counts**, open
 **Bosman Edition Options → Squads** and set **2026/27 subs rules** to **On**, restart the game and
-create a new game. This keeps the 2001 dates, database and other rules. The preset overrides both
-manual count settings, works with Changing rules on or off, and keeps using 2026/27 counts in later
-seasons. Unknown counts use the latest known modern count in the rules table, where available;
-otherwise the existing competition count stays. This requires the rules table at `Seasons/rules.tsv`
+create a new game. This keeps the 2001 dates, database and other rules. The preset works with Changing
+rules on or off and keeps using 2026/27 counts in later seasons. Unknown counts use the latest known modern
+count in the rules table, where available. A count that the table lacks (the World Cup, the Brazil state
+leagues and others) comes from **Substitutions** and **Players on bench**; when those are Competition, the
+existing competition count stays. Friendlies and friendly tournaments take **Friendly subs** and **Friendly
+bench**, 15 and 15 unless you change them (Competition keeps the game's 9). These two rows act only while
+2026/27 subs rules is On. This requires the rules table at `Seasons/rules.tsv`
 in the game folder (included in packaged releases).
+
+With 2026/27 subs rules On, a match also follows the 2026/27 rule on **substitution opportunities**: in a
+match that is not a friendly (B and Under 21 internationals count as friendlies), a team that may use more than 3 substitutes may bring them on at no more than 3
+moments during play. Several substitutes brought on together are one opportunity, and substitutions at half-time,
+before extra time and at half-time of extra time use none. A match that goes to extra time gives each team one more
+substitute and one more opportunity, and unused opportunities carry into extra time. When a team has none left, its
+bench players cannot be dragged on until the next break. The box on return to the match shows how many are left, and
+the tactics screen shows "Opportunities left" beside the formation.
+This applies to computer teams and to yours.
 
 ```ini
 modern_substitutions = on
+friendly_substitutions = 15
+friendly_bench = 15
 ```
 
 In Bosman Edition Options, open **Squads** and click **Change** beside **Substitutions** and
 **Players on bench**. Both cycle through Competition and 0 to 15. Competition uses the applicable fixture
 rules. The number of substitutions allowed is limited to the bench size, so more than 9 substitutions needs a
-bench of more than 9. Manual settings apply to both teams in new competitive fixtures and friendlies. The
-2026/27 preset uses the usual friendly limits when the table has no entry. Every substitute who comes on counts
+bench of more than 9. Manual settings apply to both teams in new competitive fixtures and friendlies; with the
+2026/27 preset they fill the counts that the table lacks, and friendlies use the friendly pair. Every substitute who comes on counts
 as a player who played: appearances, ratings, cards, appearance clauses, club records, the board, competition
 totals, the match details and the news. In a match you can bring on at most 9 substitutes each time you open
 the tactics screen.

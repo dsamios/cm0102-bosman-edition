@@ -328,3 +328,10 @@ assert not set(BENCH_FRIENDLY_PATCHES) & (set(PATCHES) | set(INSNS))
 assert not set(BENCH_FRIENDLY_INSNS) & (set(PATCHES) | set(INSNS))
 PATCHES.update(BENCH_FRIENDLY_PATCHES)
 INSNS.update(BENCH_FRIENDLY_INSNS)
+
+# Substitution opportunities (subs_opportunity.py, win/match_subs.c).
+from subs_opportunity import PATCHES as SUBS_OPP_PATCHES, INSNS as SUBS_OPP_INSNS  # noqa: E402
+assert not set(SUBS_OPP_PATCHES) & (set(PATCHES) | set(INSNS))
+assert not set(SUBS_OPP_INSNS) & (set(PATCHES) | set(INSNS))
+PATCHES.update(SUBS_OPP_PATCHES)
+INSNS.update(SUBS_OPP_INSNS)

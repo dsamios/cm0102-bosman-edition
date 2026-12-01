@@ -308,6 +308,10 @@ _Avoid_: reserves, subs list
 The substitutes a team may bring on in a match. The rules table column `subs_used` holds the count. The original allows at most 9; the `substitutions` option allows up to 15, never more than the bench.
 _Avoid_: changes, swaps
 
+**Substitution opportunity**:
+A moment during play when a team brings on one or more substitutes (Law 3 of 2026/27). With the `modern_substitutions` option a team that may use more than 3 substitutes has 3 in a match that is not a friendly or a B or Under 21 international, and one more in extra time; substitutions in a break (half-time, before extra time, half-time of extra time) use none.
+_Avoid_: substitution window, sub stop
+
 **Extension row**:
 A row of a match record past its 20 rows (rows 20 to 25), kept outside the record for a bench of more than 9 and saved in `bosman_match_rows.dat`.
 _Avoid_: extra row, overflow row

@@ -507,6 +507,14 @@ if(NOT WIN32)
     target_include_directories(season_subs_test PRIVATE src/recomp_rt/win)
     add_test(NAME season_subs COMMAND season_subs_test "${CMAKE_BINARY_DIR}/seasons/rules-test.tsv")
     set_tests_properties(season_subs PROPERTIES FIXTURES_REQUIRED rules_table)
+    # The counts of a new fixture: table, player's counts, friendly pair (modern subs plan, Phase 2).
+    add_executable(subs_choice_test tests/recomp/test_subs_choice.c src/recomp_rt/win/subs_choice.c)
+    target_include_directories(subs_choice_test PRIVATE src/recomp_rt/win)
+    add_test(NAME subs_choice COMMAND subs_choice_test)
+    # Substitution opportunities: the limit, breaks, the same stoppage, extra time (modern subs plan, Phase 5).
+    add_executable(subs_opportunity_test tests/recomp/test_subs_opportunity.c src/recomp_rt/win/subs_opportunity.c)
+    target_include_directories(subs_opportunity_test PRIVATE src/recomp_rt/win)
+    add_test(NAME subs_opportunity COMMAND subs_opportunity_test)
     # The club cup editions after the rules table (0.6.2 slice 9a): every year to 2301, the Club World Cup every 4.
     add_executable(season_club_editions_test tests/seasons/test_season_club_editions.c
         src/recomp_rt/win/season_club_editions.c src/recomp_rt/win/season_rules.c src/recomp_rt/host/posix.c
@@ -801,6 +809,10 @@ if(EXISTS "${CM0102_EXE}")
         "${CMAKE_BINARY_DIR}/seasons/club_records.tsv")
     target_sources(cm0102_recomp PRIVATE "${CMAKE_BINARY_DIR}/seasons/comp_classes.c")
     add_dependencies(cm0102_recomp seasons_rules)
+    # The 2026/27 counts of each competition class, for tests/smoke/modern_subs_run.py (modern subs plan, Phase 3).
+    add_executable(subs2026_list tools/seasons/subs2026_list.c src/recomp_rt/win/season_subs_rule.c
+        src/recomp_rt/win/season_rules.c src/recomp_rt/host/posix.c "${CMAKE_BINARY_DIR}/seasons/comp_classes.c")
+    target_include_directories(subs2026_list PRIVATE src/recomp_rt/win)
     # The season change (0.6.0 slice 16): the committed wraps of start_new_season match the class table.
     add_test(NAME season_starts COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tools/seasons/make_start_wraps.py"
         --exe "${CM0102_EXE}" --classes "${CMAKE_BINARY_DIR}/seasons/comp_classes.c" --check)
