@@ -187,14 +187,20 @@ static int record_order(uint32_t engine, uint32_t side, uint8_t order[BENCH_LEGA
     for (uint32_t s = 0; s < 11; s++) order[n++] = (uint8_t)s, used[s] = 1;
     for (uint32_t s = 11; s < rows; s++) {
         uint32_t p = rt_bench_match_player(engine, (int32_t)side, (int32_t)s);
-        if (rd32(g_mem, p + 0x69) && came_on(engine, side, p)) keep[s] = 1, came++;
+        if (rd32(g_mem, p + 0x69) && came_on(engine, side, p)) {
+            keep[s] = 1;
+            came++;
+        }
     }
     /* More than 9 came on: the last on the bench give up their rows, those without a logged event first, so those
      * with one keep a row of 20 rows and older builds and unpatched readers of the log name them (Phase 1 of
      * docs/specs/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). 9 or fewer: all keep their rows. */
     for (int pass = 0; pass < 2; pass++)
         for (uint32_t s = rows; s-- > 11 && came > BENCH_LEGACY_PLAYERS - 11;)
-            if (keep[s] && (pass || has_event(engine, side, s, 1) == events_out())) keep[s] = 0, came--;
+            if (keep[s] && (pass || has_event(engine, side, s, 1) == events_out())) {
+                keep[s] = 0;
+                came--;
+            }
     /* Passes, each in bench order: came on and kept, named with an event, the rest (the bench of 15's order). */
     for (int pass = 0; pass < 3; pass++)
         for (uint32_t s = 11; s < rows && n < BENCH_LEGACY_PLAYERS; s++) {

@@ -35,6 +35,7 @@
  * records keep -1. */
 #include "win.h"
 #include "../host.h"
+#include "bench_part.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -48,12 +49,7 @@
 #define ZCLOSE 0x00932b00u         /* cdecl (&part) */
 #define PART_NAME "bosman_bench.dat"
 #define PART_VERSION 1u
-#define PART_HEAD 12u
 #define PART_MAX_RECORDS (1u << 20)
-#define HEADER_ROWS 1000u
-#define ROW_SIZE 0x10cu
-#define ROW_NAME 8u
-#define NAME_SIZE 260u
 
 enum { EXTRA = BENCH_TARGET_PLAYERS - BENCH_LEGACY_PLAYERS, WIDE = BENCH_SELECTION_BYTES + 4 * EXTRA };
 _Static_assert(WIDE == 0xa9, "expanded selection record");
@@ -120,71 +116,9 @@ static uint32_t extra_at(uint32_t table, uint32_t row, uint32_t slot)
 
 /* ---- The bench part of a save file (host reading only) ---- */
 
-static int read_at(int fd, int64_t at, void *buf, uint32_t n)
-{
-    return host_seek(fd, at, SEEK_SET) == at && host_read(fd, buf, n) == (long)n;
-}
 
-static uint32_t get32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
-/* The decoder of zread 0x932c30 (tools/save/savfile.py decode): n bytes out of at most room stored bytes. */
-static int decode(const uint8_t *in, uint32_t room, uint8_t *out, uint32_t n)
-{
-    uint32_t o = 0, i = 0;
-    while (o < n && i < room) {
-        uint8_t b = in[i++];
-        if (b < 0x81) { out[o++] = b; continue; }
-        if (i >= room) return 0;
-        for (uint32_t k = 0; k < (uint32_t)(b - 0x80) && o < n; k++) out[o++] = in[i];
-        i++;
-    }
-    return o == n;
-}
 
-/* The bench part of the save at host: 1 with *data (malloc, *size bytes), 0 when the save has none, -1 when
- * the part is damaged. The container: zip.cpp of the original, as season.c reads it. */
-static int read_part(const char *host, uint8_t **data, uint32_t *size)
-{
-    int fd = host_open(host, O_RDONLY, 0);
-    if (fd < 0) return 0;
-    int result = 0;
-    uint8_t head[12], row[ROW_SIZE], *stored = NULL;
-    *data = NULL;
-    if (!read_at(fd, 0, head, 12)) goto done;
-    uint32_t version = get32(head), count = get32(head + 8);
-    if (version < 1 || version > 4 || count > HEADER_ROWS) goto done;
-    for (uint32_t k = 0; k < count; k++) {
-        if (!read_at(fd, 12 + (int64_t)k * ROW_SIZE, row, ROW_SIZE)) goto done;
-        if (strncmp((const char *)row + ROW_NAME, PART_NAME, NAME_SIZE)) continue;
-        result = -1;
-        uint32_t offset = get32(row), n = get32(row + 4);
-        if (n < PART_HEAD || n > PART_HEAD + 4u * EXTRA * PART_MAX_RECORDS) break;
-        int64_t end = host_seek(fd, 0, SEEK_END);
-        if (end <= (int64_t)offset) break;
-        uint64_t most = 2ull * n + 2;   /* a run code of n bytes is at most 2n bytes */
-        uint32_t room = (uint64_t)(end - offset) < most ? (uint32_t)(end - offset) : (uint32_t)most;
-        stored = malloc(room);
-        *data = malloc(n);
-        if (!stored || !*data || !read_at(fd, offset, stored, room)) break;
-        if (version == 2 || version == 4) {
-            if (!decode(stored, room, *data, n)) break;
-        } else {
-            if (room < n) break;
-            memcpy(*data, stored, n);
-        }
-        *size = n;
-        result = 1;
-        break;
-    }
-done:
-    free(stored);
-    if (result != 1) {
-        free(*data);
-        *data = NULL;
-    }
-    host_close(fd);
-    return result;
-}
 
 /* Gives the IDs of the bench part of the save at path (a Windows path) to the expanded table. */
 static void load_part(const char *path, uint32_t table, uint32_t count)
@@ -192,7 +126,7 @@ static void load_part(const char *path, uint32_t table, uint32_t count)
     char host[2048];
     uint8_t *data = NULL;
     uint32_t size = 0;
-    int found = win_existing_file(path, host, sizeof host) ? read_part(host, &data, &size) : 0;
+    int found = win_existing_file(path, host, sizeof host) ? bench_part_read(host, PART_NAME, BENCH_PART_HEAD + 4u * EXTRA * PART_MAX_RECORDS, &data, &size) : 0;
     if (found <= 0) {
         if (found < 0)
             fprintf(stderr, "cm0102_recomp: the bench part of the save %s is damaged; the substitutes beyond "
@@ -201,9 +135,9 @@ static void load_part(const char *path, uint32_t table, uint32_t count)
             fprintf(stderr, "recomp: bench selection: the save %s has no bench part\n", path);
         return;
     }
-    uint32_t form = get32(data), length = get32(data + 4), records = get32(data + 8);
-    if (form < 1 || length > size || length < PART_HEAD || records > PART_MAX_RECORDS ||
-        PART_HEAD + 4ull * EXTRA * records > length) {
+    uint32_t form = bench_get32(data), length = bench_get32(data + 4), records = bench_get32(data + 8);
+    if (form < 1 || length > size || length < BENCH_PART_HEAD || records > PART_MAX_RECORDS ||
+        BENCH_PART_HEAD + 4ull * EXTRA * records > length) {
         fprintf(stderr, "cm0102_recomp: the bench part of the save %s is damaged; the substitutes beyond the "
                 "ninth are not loaded\n", path);
         free(data);
@@ -214,7 +148,7 @@ static void load_part(const char *path, uint32_t table, uint32_t count)
     uint32_t players = 0;
     for (uint32_t r = 0; r < records && r < count; r++)
         for (uint32_t s = 0; s < EXTRA; s++) {
-            uint32_t id = get32(data + PART_HEAD + (r * EXTRA + s) * 4);
+            uint32_t id = bench_get32(data + BENCH_PART_HEAD + (r * EXTRA + s) * 4);
             if ((int32_t)id >= staff) id = UINT32_MAX;
             players += (int32_t)id >= 0;
             wr32(g_mem, extra_at(table, r, s), id);
@@ -243,7 +177,9 @@ RT_WRAP(00893dc0, selection_store_create)
     for (unsigned i = 0; !s && i < sizeof shadows / sizeof *shadows; i++)
         if (!shadows[i].store) s = &shadows[i];
     if (!s) rt_fatal("bench selection: more than %u stores", (unsigned)(sizeof shadows / sizeof *shadows));
-    s->store = store, s->legacy = 0, s->placeholder = placeholder_waiting;
+    s->store = store;
+    s->legacy = 0;
+    s->placeholder = placeholder_waiting;
     placeholder_waiting = 0;
     /* The undo records of the expanded layout follow the original object (bench_layout.h); the constructor
      * cleared their flags (0x893eda, patched). Nothing is outstanding in a new or loaded store. */
@@ -309,10 +245,10 @@ static int write_part(uint32_t archive, uint32_t table, uint32_t count)
     uint32_t part = rt_callback(ZOPEN, 5, open_args);
     if (rt_unwinding || !part) return 1;
     int bad = 0;
-    uint32_t head[3] = {PART_VERSION, PART_HEAD + count * EXTRA * 4, count};
+    uint32_t head[3] = {PART_VERSION, BENCH_PART_HEAD + count * EXTRA * 4, count};
     for (int k = 0; k < 3; k++) wr32(g_mem, chunk_at + 4u * k, head[k]);
-    uint32_t args[4] = {chunk_at, 1, PART_HEAD, part};
-    bad |= rt_callback(ZWRITE, 4, args) != PART_HEAD;
+    uint32_t args[4] = {chunk_at, 1, BENCH_PART_HEAD, part};
+    bad |= rt_callback(ZWRITE, 4, args) != BENCH_PART_HEAD;
     for (uint32_t r = 0; r < count && !bad && !rt_unwinding; r += CHUNK_RECORDS) {
         uint32_t n = count - r < CHUNK_RECORDS ? count - r : CHUNK_RECORDS;
         for (uint32_t k = 0; k < n; k++)

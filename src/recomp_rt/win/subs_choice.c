@@ -25,7 +25,10 @@ SubsChoice subs_choose(const SubsInput *in, uint32_t word)
     SubsChoice c = {word, SUBS_FROM_OWN, SUBS_FROM_OWN};
     int used = pick(in, in->table_used, in->used, in->friendly_used, &c.used_from);
     int bench = pick(in, in->table_bench, in->bench, in->friendly_bench, &c.bench_from);
-    if (in->test_bench >= 0) bench = in->test_bench, c.bench_from = SUBS_FROM_TEST;
+    if (in->test_bench >= 0) {
+        bench = in->test_bench;
+        c.bench_from = SUBS_FROM_TEST;
+    }
     if (used < 0 && bench < 0) return c;
     uint32_t named = bench >= 0 ? (uint32_t)bench & 0xfu : word & 0xfu;
     uint32_t allowed = used >= 0 ? (uint32_t)used & 0xfu : (word >> 4) & 0xfu;

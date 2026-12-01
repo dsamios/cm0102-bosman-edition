@@ -35,7 +35,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-void rt_fixture_subs(uint32_t comp, uint32_t fixture);   /* season_kind_subs.c */
 
 #define CLUBS 0xae23b4u             /* the club table (0x245 bytes a club) */
 #define CLUB_COUNT 0xae235cu

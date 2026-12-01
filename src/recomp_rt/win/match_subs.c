@@ -44,10 +44,6 @@
 #define ROW_BYTES 0x1beu
 #define TEXT_BYTES 0x2700u
 
-int rt_subs_friendly_record(uint32_t rec);   /* season_kind_subs.c: Friendly::is_friendly_competition 0x5c6710 */
-int rt_subs_logging(void);                   /* season_kind_subs.c: RECOMP_MODERN_SUBS_LOG */
-const char *rt_subs_club_name(uint32_t club);   /* season_kind_subs.c: the club's name, or "-" */
-
 typedef struct {
     uint32_t engine;          /* 0: free */
     uint32_t fixture;
@@ -60,7 +56,6 @@ typedef struct {
 #define MATCHES 32
 static Match matches[MATCHES];
 
-static int readable(uint32_t p) { return p >= 0x10000u && p < 0xfff00000u; }
 
 static Match *match_of(uint32_t engine)
 {
@@ -97,7 +92,7 @@ static int in_break(uint32_t engine)
 
 static const char *side_name(const Match *m, int side)
 {
-    return readable(m->fixture) ? rt_subs_club_name(rd32(g_mem, m->fixture + (side ? 0x20u : 0x1cu))) : "-";
+    return rt_readable(m->fixture) ? rt_subs_club_name(rd32(g_mem, m->fixture + (side ? 0x20u : 0x1cu))) : "-";
 }
 
 /* The head of a log line about one side: "recomp: subs opportunity: <lead>A v B, side N (club)", the lead "" or
@@ -112,9 +107,9 @@ void rt_subs_opp_match_start(uint32_t engine)
 {
     Match *m = match_of(engine);
     if (m) m->engine = 0;
-    if (rt_unwinding || !options_bool(OPT_MODERN_SUBSTITUTIONS) || !readable(engine)) return;
+    if (rt_unwinding || !options_bool(OPT_MODERN_SUBSTITUTIONS) || !rt_readable(engine)) return;
     uint32_t fixture = rd32(g_mem, engine + ENGINE_FIXTURE);
-    if (!readable(fixture)) return;
+    if (!rt_readable(fixture)) return;
     if (!m) {
         static int next;
         for (int i = 0; i < MATCHES && !m; i++)
@@ -127,8 +122,8 @@ void rt_subs_opp_match_start(uint32_t engine)
      * copies the senior's word (0x7e6773..0x7e6785), so before a friendly it has the friendly pair. The record ids
      * are [0x9cf794] and [0x9cf798] (compared with [rec] at 0x5aaac5..0x5aaad7, 0x76b63a). */
     uint32_t rec = rd32(g_mem, fixture + 0x14);
-    uint32_t id = readable(rec) ? rd32(g_mem, rec) : 0;
-    int reserve = readable(rec) && (id == rd32(g_mem, 0x9cf794) || id == rd32(g_mem, 0x9cf798));
+    uint32_t id = rt_readable(rec) ? rd32(g_mem, rec) : 0;
+    int reserve = rt_readable(rec) && (id == rd32(g_mem, 0x9cf794) || id == rd32(g_mem, 0x9cf798));
     int friendly = rt_subs_friendly_record(rec) || reserve;
     int used = (rd16(g_mem, fixture + 0x4d) >> 4) & 0xf;
     *m = (Match){engine, fixture, 0, {subs_opp_start(friendly, used), subs_opp_start(friendly, used)}};
@@ -210,7 +205,7 @@ RT_WRAP(006e1090, make_substitutions_count)
 void o_008a80d0(void);
 RT_WRAP(008a80d0, apply_changes_count)
 {
-    uint32_t screen = cpu.ecx, engine = readable(screen) ? rd32(g_mem, screen + 4) : 0;
+    uint32_t screen = cpu.ecx, engine = rt_readable(screen) ? rd32(g_mem, screen + 4) : 0;
     Match *m = match_of(engine);
     int side = m ? (int8_t)rd8(g_mem, screen + 0xde9) : -1;
     uint32_t man = man_of(engine, side);
@@ -224,7 +219,7 @@ RT_WRAP(008a80d0, apply_changes_count)
 static int unused_bench(uint32_t man)
 {
     uint32_t rows = rd32(g_mem, man + MAN_ROWS), fixture = rd32(g_mem, man + MAN_FIXTURE);
-    if (!readable(rows) || !readable(fixture)) return 0;
+    if (!rt_readable(rows) || !rt_readable(fixture)) return 0;
     int n = 0, last = 11 + (int)(rd8(g_mem, fixture + 0x4d) & 0xf);
     for (int r = 11; r < last; r++) n += rd8(g_mem, rows + (uint32_t)r * ROW_BYTES + 0x19) == 0xff;
     return n;
@@ -257,7 +252,7 @@ void rt_subs_opp_extra_time(uint32_t engine)
  * after this return. The text buffer runs to the end of the frame: 0x3a74 - 0x1374 = 0x2700 bytes (0x8a8630). */
 void rt_subs_opp_return_text(uint32_t screen, uint32_t text)
 {
-    if (!readable(screen) || (int8_t)rd8(g_mem, screen + 0x4a1f) <= 0) return;
+    if (!rt_readable(screen) || (int8_t)rd8(g_mem, screen + 0x4a1f) <= 0) return;
     uint32_t engine = rd32(g_mem, screen + 4);
     Match *m = match_of(engine);
     int side = m ? (int8_t)rd8(g_mem, screen + 0xde9) : -1;
@@ -270,7 +265,10 @@ void rt_subs_opp_return_text(uint32_t screen, uint32_t text)
     char *s = win_str(text);
     size_t n = strnlen(s, TEXT_BYTES);
     if (n + 2 + strlen(line) + 1 > TEXT_BYTES) return;
-    if (n) strcpy(s + n, "\n\n"), n += 2;
+    if (n) {
+        strcpy(s + n, "\n\n");
+        n += 2;
+    }
     strcpy(s + n, line);
 }
 
@@ -332,12 +330,12 @@ static uint32_t current_display(void)
  * opportunities left now. The count is the one at the build: a substitution queued now counts on return (0x8a8630). */
 void rt_subs_opp_tactics_line(uint32_t screen)
 {
-    if (!readable(screen)) return;
+    if (!rt_readable(screen)) return;
     Match *m = match_of(rd32(g_mem, screen + 4));
     int side = (int8_t)rd8(g_mem, screen + TACTICS_SIDE);
     if (!m || (side != 0 && side != 1) || !m->side[side].limit) return;
     uint32_t display = current_display();
-    if (!readable(display)) return;
+    if (!rt_readable(display)) return;
     if (!line_text) line_text = rt_alloc_str("Opportunities left: 00                ");
     int left = subs_opp_left(&m->side[side]);
     char text[LINE_ROOM];

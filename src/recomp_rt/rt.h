@@ -34,6 +34,7 @@ static inline uint32_t rd16(const uint8_t *m, uint32_t a) { uint16_t v; memcpy(&
 static inline uint32_t rd8(const uint8_t *m, uint32_t a) { return m[a]; }
 static inline uint64_t rd64(const uint8_t *m, uint32_t a) { uint64_t v; memcpy(&v, m + a, 8); return v; }
 static inline void wr32(uint8_t *m, uint32_t a, uint32_t v) { memcpy(m + a, &v, 4); }
+static inline int rt_readable(uint32_t p) { return p >= 0x10000u && p < 0xfff00000u; }   /* a guest pointer that can be read */
 static inline void wr16(uint8_t *m, uint32_t a, uint32_t v) { uint16_t x = (uint16_t)v; memcpy(m + a, &x, 2); }
 static inline void wr8(uint8_t *m, uint32_t a, uint32_t v) { m[a] = (uint8_t)v; }
 static inline void wr64(uint8_t *m, uint32_t a, uint64_t v) { memcpy(m + a, &v, 8); }
@@ -604,6 +605,11 @@ uint32_t rt_season_text_format(uint32_t original);
 uint32_t rt_club_world_annual(void);
 uint32_t rt_mls_round_flags(uint32_t flags);   /* season_mls.c */
 void rt_subs_opp_match_start(uint32_t engine);  /* match_subs.c: substitution opportunities, from init_match */
+int rt_subs_friendly_record(uint32_t rec);   /* season_kind_subs.c: Friendly::is_friendly_competition 0x5c6710 */
+int rt_subs_logging(void);                      /* season_kind_subs.c: RECOMP_MODERN_SUBS_LOG */
+const char *rt_subs_club_name(uint32_t club);   /* season_kind_subs.c: the club name, or "-" */
+void rt_subs_opp_tactics_line(uint32_t screen); /* match_subs.c: the line on the tactics screen (columns.c) */
+void rt_fixture_subs(uint32_t comp, uint32_t fixture);   /* season_kind_subs.c: MLS maker (season_mls.c) */
 uint32_t rt_club_world_step(uint32_t original);
 uint32_t rt_oceania_step(uint32_t original);
 uint32_t rt_club_world_month(uint32_t original);
