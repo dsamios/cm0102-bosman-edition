@@ -1,4 +1,4 @@
-/* Substitution opportunities in a match (subs_opportunity.h; docs/specs/2026-11-30-modern-subs-plan.md, Phase 5;
+/* Substitution opportunities in a match (subs_opportunity.h; docs/research/2026-11-30-modern-subs-plan.md, Phase 5;
  * docs/research/2026-11-30-modern-subs.md, section "Phase 4"). Only while modern_substitutions is on: with it off no
  * engine is followed, and every hook gives the original's value.
  *

@@ -524,7 +524,7 @@ PATCHES.update({
     0x6B7FFF: (9, '(rt_bench_engine_loop_rows() - 11u)'),                           # or ecx, 9
 })
 # The substitutions allowed (+0x4d bits 4..7, read 0x6b8006..0x6b802a) are cut to the same cap (up to 15 substitutes
-# can come on, docs/specs/2026-11-27-subs-15-plan.md, Phase 2). `and ecx, 0xff9f` then `or cl, 0x90` makes the nibble
+# can come on, docs/research/2026-11-27-subs-15-plan.md, Phase 2). `and ecx, 0xff9f` then `or cl, 0x90` makes the nibble
 # 9; for the cap it is cleared (0xff0f) and set. With 20 rows (layouts off, or a bench of 9) the original's values.
 PATCHES.update({
     0x6B800F: (0x90, '((rt_bench_engine_loop_rows() - 11u) << 4)'),                    # cmp edx, 0x90

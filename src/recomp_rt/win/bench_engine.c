@@ -1,5 +1,5 @@
 /* The match engine with a bench over 9 (bench of 15, docs/research/2026-11-26-bench-15-over-9-design.md and
- * docs/specs/2026-11-26-bench-15-progress.md). The constants and replaced instructions are in
+ * docs/research/2026-11-26-bench-15-progress.md). The constants and replaced instructions are in
  * tools/recomp/bench_engine.py; this file holds the helpers they call and two wraps. Every one of them gives
  * the original address, value or call while rt_bench_engine_loop_rows() is 20 (a bench of 9 or fewer, and
  * every game with the engine layout off), so such a game plays as before.
@@ -161,7 +161,7 @@ static int has_event(uint32_t engine, uint32_t side, uint32_t slot, int logged_o
     return 0;
 }
 
-/* Test switch RECOMP_SUBS15_EVENTS_OUT=1 (screen checks of Phase 5, docs/specs/2026-11-27-subs-15-plan.md): with more
+/* Test switch RECOMP_SUBS15_EVENTS_OUT=1 (screen checks of Phase 5, docs/research/2026-11-27-subs-15-plan.md): with more
  * than 9 who came on, those with a logged event give up rows 11..19 first, the reverse of the order below, so their
  * events name extension rows (20 + index) and the slots of the rows after them move. Off, the game's order. */
 static int events_out(void)
@@ -194,7 +194,7 @@ static int record_order(uint32_t engine, uint32_t side, uint8_t order[BENCH_LEGA
     }
     /* More than 9 came on: the last on the bench give up their rows, those without a logged event first, so those
      * with one keep a row of 20 rows and older builds and unpatched readers of the log name them (Phase 1 of
-     * docs/specs/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). 9 or fewer: all keep their rows. */
+     * docs/research/2026-11-27-subs-15-plan.md; the user's choice of 2026-11-28). 9 or fewer: all keep their rows. */
     for (int pass = 0; pass < 2; pass++)
         for (uint32_t s = rows; s-- > 11 && came > BENCH_LEGACY_PLAYERS - 11;)
             if (keep[s] && (pass || has_event(engine, side, s, 1) == events_out())) {

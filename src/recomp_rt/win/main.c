@@ -191,7 +191,7 @@ int main(int argc, char **argv)
     if (getenv("RECOMP_BENCH_ENGINE15_TEST")) return bench_engine15_self_test();   /* tests/recomp/test_bench_engine15.c */
     if (getenv("RECOMP_BENCH_RECORD_TEST")) { int bench_record_self_test(void); return bench_record_self_test(); }   /* tests/recomp/test_bench_record.c */
     if (getenv("RECOMP_SUBSTITUTIONS_TEST")) return substitutions_self_test();
-    /* The bench of 15 (docs/specs/2026-11-26-bench-15-progress.md): a bench_size above 9 or the 2026/27 preset turns
+    /* The bench of 15 (docs/research/2026-11-26-bench-15-progress.md): a bench_size above 9 or the 2026/27 preset turns
      * on the expanded match engine, tactics screen and selection store, all three, before any of them exists, and
      * lets fixtures name up to 15 substitutes. Otherwise every layout is the original's and the game plays and saves
      * as before. A change of the option applies at the next start. */

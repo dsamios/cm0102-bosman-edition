@@ -1,4 +1,4 @@
-/* Layout for the bench of 15 (docs/specs/2026-11-26-bench-15-progress.md).
+/* Layout for the bench of 15 (docs/research/2026-11-26-bench-15-progress.md).
  * Each expanded layout appends its larger arrays to the end of the original object and
  * leaves every original field where it is. Three flags select the layouts for settings or
  * saves that need more than nine substitutes. Keep sizes and relocation arithmetic here. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bench of 15 through the player's option (docs/specs/2026-11-26-bench-15-progress.md).
+"""The bench of 15 through the player's option (docs/research/2026-11-26-bench-15-progress.md).
 
 Usage: python3 tests/smoke/bench_option_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--option line]
        [--save <file.sav>] [--quit-ms n] [--check-friendlies]

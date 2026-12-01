@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 to 5 and 8).
+"""Up to 15 substitutions (docs/research/2026-11-27-subs-15-plan.md, Phases 2 to 5 and 8).
 
 Usage: python3 tests/smoke/subs15_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
        [--quit-ms n] [--mode classic|widescreen]

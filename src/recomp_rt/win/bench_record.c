@@ -1,4 +1,4 @@
-/* The match record with more than 9 named substitutes (bench of 15, docs/specs/2026-11-26-bench-15-progress.md,
+/* The match record with more than 9 named substitutes (bench of 15, docs/research/2026-11-26-bench-15-progress.md,
  * "Match record"). The record of Match_Stats keeps its 0xd7a bytes and the file match_stats_matches.tmp keeps
  * its format: two team blocks of 0x625 bytes at +0x11f and +0x744, each a 0x71-byte header and 20 rows of
  * 0x49 bytes (0x453be0, 0x453c30 `push 0x14` at 0x453c3d). fill_match_record 0x729ff0 shows 20 of the 26 engine
@@ -44,7 +44,7 @@
  *       u16 0, then the rows (0x49 bytes each), side 0 first
  *   then (version 2) for each entry in the same order its slot map: 28 bytes a side, side 0 first, the record row
  *       of each engine slot (20.. an extension row, 0xff none or not known), for the events stored with the match
- *       (the commentary names slots; Phase 5 of docs/specs/2026-11-27-subs-15-plan.md)
+ *       (the commentary names slots; Phase 5 of docs/research/2026-11-27-subs-15-plan.md)
  * A later version only adds fields after these: a version 1 reader (the bench-of-15 builds) walks the entries and
  * does not look past them, so it takes the rows of a version 2 part and leaves the maps. The original never opens
  * the part (the load extracts only parts that end in .tmp, 0x82acbc); a build without it loads the save and shows
@@ -655,7 +655,7 @@ uint32_t rt_bench_record_player_list(uint32_t record, uint32_t side, uint32_t st
 }
 
 /* RECOMP_SUBS15_LOG: what a reader after a match takes from an extension row (tools/recomp/bench_record.py, Phases
- * 3, 4 and 8 of docs/specs/2026-11-27-subs-15-plan.md; the calls run only for rows 20..). */
+ * 3, 4 and 8 of docs/research/2026-11-27-subs-15-plan.md; the calls run only for rows 20..). */
 
 /* PlayerStats::record_match 0x7c0d70 at 0x7c11b0: the stats entry it adds the row to. */
 void rt_bench_subs15_stats(uint32_t row, uint32_t staff, uint32_t entry, uint32_t at);
@@ -1024,7 +1024,7 @@ void rt_bench_record_test_write(uint32_t slot, uint32_t record) { keep(slot, rec
 void rt_bench_record_test_read(uint32_t slot, uint32_t out);
 void rt_bench_record_test_read(uint32_t slot, uint32_t out) { attach(slot, out); }
 
-/* ---- the event log and the commentary (Phase 5 of docs/specs/2026-11-27-subs-15-plan.md, bench_record.py) ---- */
+/* ---- the event log and the commentary (Phase 5 of docs/research/2026-11-27-subs-15-plan.md, bench_record.py) ---- */
 
 /* RECOMP_SUBS15_LOG prints each name once: a screen redraws its names many times. */
 static int logged_once(uint32_t a, uint32_t b, uint32_t c)

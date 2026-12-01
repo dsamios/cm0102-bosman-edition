@@ -1,5 +1,5 @@
 /* Substitution opportunities (src/recomp_rt/win/subs_opportunity.h): the rule of the modern subs plan, Phase 5
- * (docs/specs/2026-11-30-modern-subs-plan.md), without a game. Each case is checked against the rule written out once
+ * (docs/research/2026-11-30-modern-subs-plan.md), without a game. Each case is checked against the rule written out once
  * more here, and whole matches are played as sequences of substitutions. */
 #include "subs_opportunity.h"
 

@@ -1,4 +1,4 @@
-"""The player's substitutes and bench options in friendlies (season_kind_subs.c, docs/specs/2026-11-26-bench-15-progress.md).
+"""The player's substitutes and bench options in friendlies (season_kind_subs.c, docs/research/2026-11-26-bench-15-progress.md).
 
 A competition's fixture gets its named substitutes and substitutes used from the competition's
 set_fixture_substitutes (vtable +0x7c: Comp 0x48f2d0, AusNsl 0x4124e0, FraCup 0x5bb100, GreCup 0x5ea3d0), and
@@ -19,7 +19,7 @@ Friendly object there (0x5c5f65, restored at 0x5c6151).
 After the write of the word at 0x5c6272 the hook rt_friendly_fixture_subs (win/season_kind_subs.c) applies the
 same override as the four wraps. With the options at their defaults (competition, preset off) it writes nothing.
 
-Modern subs plan, Phase 2 (docs/specs/2026-11-30-modern-subs-plan.md; docs/research/2026-11-30-modern-subs.md,
+Modern subs plan, Phase 2 (docs/research/2026-11-30-modern-subs-plan.md; docs/research/2026-11-30-modern-subs.md,
 Phase 1, C of 1): UsaMls::create_season_fixtures 0x9086e0 packs the word itself from +0x49/+0x4a and never calls a
 setter, and the game plays its fixtures (the MLS regular season). rt_fixture_subs (win/season_kind_subs.c) runs the
 same override at the `push 1` before each of its calls of add_fixture 0x5aa680, with the competition in esi (set

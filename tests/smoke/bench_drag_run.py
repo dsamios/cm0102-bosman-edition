@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drag and drop with the bench of 15 (docs/specs/2026-11-26-bench-15-progress.md, open item "drag and drop onto
+"""Drag and drop with the bench of 15 (docs/research/2026-11-26-bench-15-progress.md, open item "drag and drop onto
 rows 20..25 on screen").
 
 Usage: python3 tests/smoke/bench_drag_run.py <cm0102_recomp> <game folder> <out folder> [--dir <fixtures folder>]
