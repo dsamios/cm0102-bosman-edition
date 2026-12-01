@@ -134,6 +134,23 @@ void rt_subs_opp_match_start(uint32_t engine)
                 rd8(g_mem, man_of(engine, 0) + MAN_LEFT), rd8(g_mem, man_of(engine, 1) + MAN_LEFT));
 }
 
+/* For the wait step minute:N (waits.c): the clock of the one live match. The watched match is the only engine
+ * alive while its match screen is up (background matches are played inside one call and freed), so with one
+ * slot in use its clock is the watched match's. 0 when no engine is followed or more than one is alive. */
+int rt_subs_live_clock(int *clock)
+{
+    int live = 0;
+    uint32_t engine = 0;
+    for (int i = 0; i < MATCHES; i++)
+        if (matches[i].engine) {
+            live++;
+            engine = matches[i].engine;
+        }
+    if (live != 1) return 0;
+    *clock = clock_of(engine);
+    return 1;
+}
+
 /* The substitutions left that a reader of MATCH_MAN +0x17 sees: value, or 0 when the side has no opportunity left
  * outside a break. */
 uint32_t rt_subs_opp_left(uint32_t man, uint32_t value)

@@ -605,6 +605,7 @@ uint32_t rt_season_text_format(uint32_t original);
 uint32_t rt_club_world_annual(void);
 uint32_t rt_mls_round_flags(uint32_t flags);   /* season_mls.c */
 void rt_subs_opp_match_start(uint32_t engine);  /* match_subs.c: substitution opportunities, from init_match */
+int rt_subs_live_clock(int *clock);            /* match_subs.c: the clock of the one live match (wait minute:N) */
 int rt_subs_friendly_record(uint32_t rec);   /* season_kind_subs.c: Friendly::is_friendly_competition 0x5c6710 */
 int rt_subs_logging(void);                      /* season_kind_subs.c: RECOMP_MODERN_SUBS_LOG */
 const char *rt_subs_club_name(uint32_t club);   /* season_kind_subs.c: the club name, or "-" */
