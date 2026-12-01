@@ -40,6 +40,9 @@
  *               example label:Re-start for the button of the match screen at half time. The match
  *               screen changes the text of one button: Kick Off, Pause, Re-start. The log names the
  *               texts of the left bar buttons.
+ *   minute:N    the minute of the watched match is N or later (its clock, 11 a minute). It reads the one
+ *               live match engine that match_subs.c follows, so it needs modern_substitutions = on; with
+ *               none or two live, the wait times out.
  *
  * RECOMP_SCREEN_LOG=1 prints each change of the state, with the build function of the top screen.
  * Use it to find the address for screen:ADDR. */
@@ -62,7 +65,9 @@
 #define MATCH_BUILD 0x718e90u   /* the match screen of the player's club, before and during the match */
 
 enum { W_SETUP, W_LEAGUES, W_LOADED, W_FIRST_NEWS, W_NEWS, W_POPUP, W_TYPING, W_MATCH, W_CONTINUE, W_BOX, W_DAY,
-       W_SCREEN, W_LABEL };
+       W_SCREEN, W_LABEL, W_MINUTE };
+
+#define CLOCK_PER_MINUTE 11     /* the match clock of CM3_MATCH_ENGINE: 11 units a minute (match_subs.c) */
 
 static const char *const names[] = {"setup", "leagues", "loaded", "first-news", "news", "popup", "typing", "match",
                                     "continue", "box"};
@@ -101,6 +106,8 @@ int waits_parse(const char *name, int *kind, uint32_t *value)
     }
     unsigned long a;
     if (sscanf(name, "screen:%lx", &a) == 1 && a) { *kind = W_SCREEN; *value = (uint32_t)a; return 1; }
+    unsigned minute;
+    if (sscanf(name, "minute:%u", &minute) == 1) { *kind = W_MINUTE; *value = minute; return 1; }
     if (!strcmp(name, "options")) { *kind = W_SCREEN; *value = options_screen_build_fn(); return 1; }
     if (!strcmp(name, "seasons")) { *kind = W_SCREEN; *value = season_screen_build_fn(); return 1; }
     if (!strcmp(name, "extras")) { *kind = W_SCREEN; *value = setup_extras_build_fn(); return 1; }
@@ -145,6 +152,10 @@ int waits_reached(int kind, uint32_t value, uint32_t since)
     }
     case W_SCREEN: return screen_up(value);
     case W_LABEL: return polled_node == top_node() && keys_left_bar_label(labels[value]);
+    case W_MINUTE: {
+        int clock;
+        return rt_subs_live_clock(&clock) && clock >= (int)value * CLOCK_PER_MINUTE;
+    }
     }
     return 0;
 }

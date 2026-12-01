@@ -280,7 +280,6 @@ static void tactics_add_labels(int area, int with_condition)
 }
 
 void o_00899ea0(void);
-void rt_subs_opp_tactics_line(uint32_t screen);   /* match_subs.c */
 
 /* The tactics screen build, a screen node function. */
 RT_WRAP(00899ea0, tactics_build)

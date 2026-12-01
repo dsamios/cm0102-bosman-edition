@@ -61,7 +61,5 @@ void subs_opp_extra_time(SubsOpp *o)
 
 int subs_opp_extra_sub(int subs_left, int unused_bench)
 {
-    int more = subs_left + 1;
-    if (more > unused_bench) more = unused_bench;
-    return more > subs_left ? more : subs_left;
+    return subs_left < unused_bench ? subs_left + 1 : subs_left;
 }

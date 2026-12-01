@@ -51,6 +51,7 @@
  * 20 rows. */
 #include "win.h"
 #include "../host.h"
+#include "bench_part.h"
 
 #include <fcntl.h>
 #include <stdio.h>
@@ -86,12 +87,7 @@ _Static_assert(ROW0 + ROWS * ROW == 0x11f + BLOCK && 0x744 + BLOCK + 13 + 4 == R
 #define ZCLOSE 0x00932b00u
 #define PART_NAME "bosman_match_rows.dat"
 #define PART_VERSION 2u
-#define PART_HEAD 12u
 #define ENTRY_HEAD 12u
-#define HEADER_ROWS 1000u
-#define ROW_SIZE 0x10cu
-#define ROW_NAME 8u
-#define NAME_SIZE 260u
 
 extern int rt_heap_zone_once;      /* heap.c: the next allocation goes to the zone */
 
@@ -109,7 +105,6 @@ static int check_on(void)
     return on;
 }
 
-static uint32_t get32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
 
 /* ---- the 40 row staff IDs of a record ---- */
@@ -383,7 +378,7 @@ static int fill_row(uint8_t out[ROW], uint32_t engine, uint32_t side, uint32_t s
     put32(out, staff ? rd32(g_mem, staff) : UINT32_MAX);           /* 0x72a848..0x72a855 */
     out[0x1d] = rd8(g_mem, mp + 0x19);
     out[0x1e] = rd8(g_mem, mp + 0x1a);
-    if ((int32_t)get32(out) <= -1) return 0;
+    if ((int32_t)bench_get32(out) <= -1) return 0;
     put32(out + 0x04, other ? rd32(g_mem, other) : UINT32_MAX);    /* 0x72a870..0x72a87e */
     put32(out + 0x08, rd32(g_mem, mp + 0x5d));
     put32(out + 0x0c, rd32(g_mem, mp + 0x61));
@@ -826,7 +821,7 @@ RT_WRAP(00729820, record_write)
 uint32_t rt_bench_record_part_size(void);
 uint32_t rt_bench_record_part_size(void)
 {
-    uint32_t n = PART_HEAD;
+    uint32_t n = BENCH_PART_HEAD;
     for (uint32_t k = 0; k < stored_cap; k++)
         if (stored[k]) n += ENTRY_HEAD + (uint32_t)(stored[k]->n[0] + stored[k]->n[1]) * ROW + MAP_BYTES;
     return n;
@@ -836,7 +831,7 @@ uint32_t rt_bench_record_part_size(void)
 void rt_bench_record_part_encode(uint8_t *out);
 void rt_bench_record_part_encode(uint8_t *out)
 {
-    uint32_t size = rt_bench_record_part_size(), entries = 0, at = PART_HEAD;
+    uint32_t size = rt_bench_record_part_size(), entries = 0, at = BENCH_PART_HEAD;
     for (uint32_t k = 0; k < stored_cap; k++) {
         Stored *s = stored[k];
         if (!s) continue;
@@ -865,10 +860,10 @@ void rt_bench_record_part_encode(uint8_t *out)
 int rt_bench_record_part_decode(const uint8_t *in, uint32_t n, uint32_t slots);
 int rt_bench_record_part_decode(const uint8_t *in, uint32_t n, uint32_t slots)
 {
-    if (n < PART_HEAD) return -1;
-    uint32_t form = get32(in), length = get32(in + 4), entries = get32(in + 8);
-    if (form < 1 || length > n || length < PART_HEAD) return -1;
-    uint32_t at = PART_HEAD;
+    if (n < BENCH_PART_HEAD) return -1;
+    uint32_t form = bench_get32(in), length = bench_get32(in + 4), entries = bench_get32(in + 8);
+    if (form < 1 || length > n || length < BENCH_PART_HEAD) return -1;
+    uint32_t at = BENCH_PART_HEAD;
     for (uint32_t e = 0; e < entries; e++) {                       /* the whole part first */
         if (length - at < ENTRY_HEAD || in[at + 8] > EXTRA || in[at + 9] > EXTRA) return -1;
         uint32_t rows = (uint32_t)(in[at + 8] + in[at + 9]) * ROW;
@@ -879,14 +874,15 @@ int rt_bench_record_part_decode(const uint8_t *in, uint32_t n, uint32_t slots)
     if (maps && (length - maps) / MAP_BYTES < entries) return -1;
     store_clear();
     int taken = 0;
-    at = PART_HEAD;
+    at = BENCH_PART_HEAD;
     for (uint32_t e = 0; e < entries; e++) {
-        uint32_t slot = get32(in + at);
+        uint32_t slot = bench_get32(in + at);
         uint8_t n0 = in[at + 8], n1 = in[at + 9];
         Stored *s = slot < slots ? store_slot(slot) : NULL;
         if (s) {
-            s->check = get32(in + at + 4);
-            s->n[0] = n0, s->n[1] = n1;
+            s->check = bench_get32(in + at + 4);
+            s->n[0] = n0;
+            s->n[1] = n1;
             memcpy(s->rows[0], in + at + ENTRY_HEAD, (uint32_t)n0 * ROW);
             memcpy(s->rows[1], in + at + ENTRY_HEAD + (uint32_t)n0 * ROW, (uint32_t)n1 * ROW);
             memset(&s->map, 0xff, sizeof s->map);                  /* staff -1: not saved */
@@ -902,76 +898,15 @@ int rt_bench_record_part_decode(const uint8_t *in, uint32_t n, uint32_t slots)
     return taken;
 }
 
-static int read_at(int fd, int64_t at, void *buf, uint32_t n)
-{
-    return host_seek(fd, at, SEEK_SET) == at && host_read(fd, buf, n) == (long)n;
-}
 
-/* The decoder of zread 0x932c30 (as bench_selection.c and tools/save/savfile.py decode). */
-static int decode(const uint8_t *in, uint32_t room, uint8_t *out, uint32_t n)
-{
-    uint32_t o = 0, i = 0;
-    while (o < n && i < room) {
-        uint8_t b = in[i++];
-        if (b < 0x81) { out[o++] = b; continue; }
-        if (i >= room) return 0;
-        for (uint32_t k = 0; k < (uint32_t)(b - 0x80) && o < n; k++) out[o++] = in[i];
-        i++;
-    }
-    return o == n;
-}
 
-/* The part of the save at host (the container of zip.cpp, as bench_selection.c reads it): 1 with *data (malloc),
- * 0 when the save has none, -1 when it is damaged. Only reads the file. */
-static int read_part(const char *host, uint8_t **data, uint32_t *size)
-{
-    int fd = host_open(host, O_RDONLY, 0);
-    if (fd < 0) return 0;
-    int result = 0;
-    uint8_t head[12], row[ROW_SIZE], *kept = NULL;
-    *data = NULL;
-    if (!read_at(fd, 0, head, 12)) goto done;
-    uint32_t version = get32(head), count = get32(head + 8);
-    if (version < 1 || version > 4 || count > HEADER_ROWS) goto done;
-    for (uint32_t k = 0; k < count; k++) {
-        if (!read_at(fd, 12 + (int64_t)k * ROW_SIZE, row, ROW_SIZE)) goto done;
-        if (strncmp((const char *)row + ROW_NAME, PART_NAME, NAME_SIZE)) continue;
-        result = -1;
-        uint32_t offset = get32(row), n = get32(row + 4);
-        if (n < PART_HEAD || n > (1u << 30)) break;
-        int64_t end = host_seek(fd, 0, SEEK_END);
-        if (end <= (int64_t)offset) break;
-        uint64_t most = 2ull * n + 2;
-        uint32_t room = (uint64_t)(end - offset) < most ? (uint32_t)(end - offset) : (uint32_t)most;
-        kept = malloc(room);
-        *data = malloc(n);
-        if (!kept || !*data || !read_at(fd, offset, kept, room)) break;
-        if (version == 2 || version == 4) {
-            if (!decode(kept, room, *data, n)) break;
-        } else {
-            if (room < n) break;
-            memcpy(*data, kept, n);
-        }
-        *size = n;
-        result = 1;
-        break;
-    }
-done:
-    free(kept);
-    if (result != 1) {
-        free(*data);
-        *data = NULL;
-    }
-    host_close(fd);
-    return result;
-}
 
 static void load_part(const char *path, uint32_t slots)
 {
     char host[2048];
     uint8_t *data = NULL;
     uint32_t size = 0;
-    int found = win_existing_file(path, host, sizeof host) ? read_part(host, &data, &size) : 0;
+    int found = win_existing_file(path, host, sizeof host) ? bench_part_read(host, PART_NAME, 1u << 30, &data, &size) : 0;
     int taken = found > 0 ? rt_bench_record_part_decode(data, size, slots) : 0;
     free(data);
     if (found < 0 || taken < 0)
@@ -1098,7 +1033,9 @@ static int logged_once(uint32_t a, uint32_t b, uint32_t c)
     static uint32_t next;
     for (uint32_t k = 0; k < 512; k++)
         if (seen[k][0] == a && seen[k][1] == b && seen[k][2] == c) return 1;
-    seen[next][0] = a, seen[next][1] = b, seen[next][2] = c;
+    seen[next][0] = a;
+    seen[next][1] = b;
+    seen[next][2] = c;
     next = (next + 1) % 512;
     return 0;
 }

@@ -49,7 +49,6 @@
 static int pass_season;              /* the season of the last before hook, valid on the day it was set */
 static int pass_day, pass_year;
 
-static int readable(uint32_t p) { return p >= 0x10000u && p < 0xfff00000u; }
 
 static int active(void)
 {
@@ -122,7 +121,7 @@ static int lookup(const char *file, int season, int *used, int *bench)
 /* The competition's own fields, before the original packs them into a fixture. */
 static void apply(uint32_t comp)
 {
-    if (!active() || !readable(comp)) return;
+    if (!active() || !rt_readable(comp)) return;
     const char *file = season_change_file(comp);
     if (!strcmp(file, "?")) return;
     int season = season_of(comp), used, bench;
@@ -141,7 +140,8 @@ static void apply(uint32_t comp)
     }
 }
 
-static int modern_logging(void)
+/* RECOMP_MODERN_SUBS_LOG, read once: this file and match_subs.c print their lines under it. */
+int rt_subs_logging(void)
 {
     static int on = -1;
     if (on < 0) on = getenv("RECOMP_MODERN_SUBS_LOG") && *getenv("RECOMP_MODERN_SUBS_LOG");
@@ -155,22 +155,23 @@ static int modern_logging(void)
 int rt_subs_friendly_record(uint32_t rec)
 {
     uint32_t friendly = rd32(g_mem, 0xae2c74);
-    if (!readable(friendly) || !readable(rec)) return 0;
+    if (!rt_readable(friendly) || !rt_readable(rec)) return 0;
     if (rec == rd32(g_mem, friendly + 4)) return 1;
     return (int32_t)rd32(g_mem, rec) >= (int32_t)rd32(g_mem, 0xae2378) - 0x7f;
 }
 
 static int friendly_competition(uint32_t comp)
 {
-    return readable(comp) && rt_subs_friendly_record(rd32(g_mem, comp + 4));
+    return rt_readable(comp) && rt_subs_friendly_record(rd32(g_mem, comp + 4));
 }
 
 /* The name of a club for a log line: club +4 when club is a record of the club table [0xae23b4] (0x245 bytes a
  * record, [0xae235c] records, as season_mls.c reads them), else "-". */
-static const char *club_name(uint32_t club)
+/* Also used by match_subs.c for its log lines. */
+const char *rt_subs_club_name(uint32_t club)
 {
     uint32_t table = rd32(g_mem, 0xae23b4), count = rd32(g_mem, 0xae235c);
-    if (!readable(table) || club < table || (club - table) % 0x245u || (club - table) / 0x245u >= count) return "-";
+    if (!rt_readable(table) || club < table || (club - table) % 0x245u || (club - table) / 0x245u >= count) return "-";
     return win_str(club + 4);
 }
 
@@ -190,11 +191,13 @@ static void note_stage(uint32_t stage, uint32_t parent)
     for (uint32_t i = 0; i < 16; i++) {
         uint32_t k = (home + i) % STAGE_SLOTS;
         if (stage_parents[k].stage == stage || !stage_parents[k].stage) {
-            stage_parents[k].stage = stage, stage_parents[k].parent = parent;
+            stage_parents[k].stage = stage;
+            stage_parents[k].parent = parent;
             return;
         }
     }
-    stage_parents[home].stage = stage, stage_parents[home].parent = parent;
+    stage_parents[home].stage = stage;
+    stage_parents[home].parent = parent;
 }
 
 /* For tests/recomp/test_substitutions.c: what the constructor wraps note. */
@@ -209,7 +212,7 @@ static uint32_t stage_parent(uint32_t stage)
         uint32_t k = (home + i) % STAGE_SLOTS;
         if (stage_parents[k].stage != stage) continue;
         uint32_t parent = stage_parents[k].parent;
-        if (parent != stage && readable(parent) && readable(stage) && rd32(g_mem, parent + 4) == rd32(g_mem, stage + 4))
+        if (parent != stage && rt_readable(parent) && rt_readable(stage) && rd32(g_mem, parent + 4) == rd32(g_mem, stage + 4))
             return parent;
         return 0;
     }
@@ -219,7 +222,7 @@ static uint32_t stage_parent(uint32_t stage)
 /* The competition whose rule a fixture of comp takes: comp, or for a stage its parent (and a parent's parent). */
 static uint32_t rule_comp(uint32_t comp)
 {
-    for (int depth = 0; depth < 4 && readable(comp); depth++) {
+    for (int depth = 0; depth < 4 && rt_readable(comp); depth++) {
         const char *file = season_change_file(comp);
         if (strcmp(file, "league_stage") && strcmp(file, "cup_stage")) break;
         uint32_t parent = stage_parent(comp);
@@ -252,7 +255,7 @@ RT_WRAP(00522e00, cup_stage_new)
  * friendly: 1 when the caller knows the fixture is a friendly (the friendly hook), else the test of 0x5c6710. */
 static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
 {
-    if (rt_unwinding || !readable(fixture)) return;
+    if (rt_unwinding || !rt_readable(fixture)) return;
     SubsInput in = {
         .modern = options_bool(OPT_MODERN_SUBSTITUTIONS),
         .table_used = -1, .table_bench = -1,
@@ -262,8 +265,8 @@ static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
         .test_bench = -1,
     };
     /* A stage takes its parent's rule (stage_parent); the log names the parent's file with "(stage)". */
-    uint32_t rule = in.modern || modern_logging() ? rule_comp(comp) : comp;
-    const char *file = readable(rule) ? season_change_file(rule) : "?";
+    uint32_t rule = in.modern || rt_subs_logging() ? rule_comp(comp) : comp;
+    const char *file = rt_readable(rule) ? season_change_file(rule) : "?";
     if (in.modern) {
         in.friendly = friendly || friendly_competition(rule);
         /* The 2026/27 counts, whatever the start year, changing_rules and season_code_on. */
@@ -278,14 +281,14 @@ static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
     uint32_t word = rd16(g_mem, fixture + 0x4d);
     SubsChoice c = subs_choose(&in, word);
     if (c.word != word) wr16(g_mem, fixture + 0x4d, c.word);
-    if (modern_logging()) {
+    if (rt_subs_logging()) {
         /* The clubs at +0x1c and +0x20, the name at club +4; the day and year at +0x2a and +0x28 (0x5c6218..
          * 0x5c6237). A prototype that a setter fills before its clubs (Cup and League) holds what the stack held:
          * a club is printed only when it is a record of the club table, else "-". */
         fprintf(stderr, "recomp: modern subs: %s%s%s %s v %s, day %d of %d: bench %u (%s), used %u (%s), word %04x\n",
                 file, rule != comp ? " (stage)" : "", in.modern && in.friendly ? " (friendly)" : "",
-                club_name(rd32(g_mem, fixture + 0x1c)),
-                club_name(rd32(g_mem, fixture + 0x20)), (int16_t)rd16(g_mem, fixture + 0x2a),
+                rt_subs_club_name(rd32(g_mem, fixture + 0x1c)),
+                rt_subs_club_name(rd32(g_mem, fixture + 0x20)), (int16_t)rd16(g_mem, fixture + 0x2a),
                 (int16_t)rd16(g_mem, fixture + 0x28), c.word & 0xfu, subs_from_name(c.bench_from),
                 (c.word >> 4) & 0xfu, subs_from_name(c.used_from), c.word);
     }
@@ -304,9 +307,9 @@ void rt_fixture_subs(uint32_t comp, uint32_t fixture)
  * [0xadadfc] calls that object's setter (+0x7c) and returns, so the wrap of that call has made the override. */
 static int defers_to_parent(uint32_t comp)
 {
-    if (!readable(comp) || rd8(g_mem, comp + 0x44) == 0xffu) return 0;
+    if (!rt_readable(comp) || rd8(g_mem, comp + 0x44) == 0xffu) return 0;
     uint32_t table = rd32(g_mem, 0xadadfc), rec = rd32(g_mem, comp + 4);
-    if (!table || !readable(rec)) return 0;
+    if (!table || !rt_readable(rec)) return 0;
     return rd32(g_mem, table + rd32(g_mem, rec) * 4u) != 0;
 }
 
@@ -348,7 +351,7 @@ RT_WRAP(005ea3d0, gre_cup_set_fixture_subs)
 {
     uint32_t comp = cpu.ecx, fixture = rd32(g_mem, cpu.esp + 4);
     o_005ea3d0();
-    if (rt_unwinding || !active() || !readable(comp) || !readable(fixture)) {
+    if (rt_unwinding || !active() || !rt_readable(comp) || !rt_readable(fixture)) {
         override_fixture(comp, fixture, 0);
         return;
     }
@@ -375,12 +378,12 @@ RT_WRAP(005ea3d0, gre_cup_set_fixture_subs)
 void rt_friendly_fixture_subs(uint32_t friendly, uint32_t fixture)
 {
     override_fixture(friendly, fixture, 1);
-    if (logging() && !rt_unwinding && readable(fixture)) {
+    if (logging() && !rt_unwinding && rt_readable(fixture)) {
         /* The clubs at +0x1c and +0x20 (0x5c6218..0x5c6226), the name at club +4; the day and year at +0x2a and
          * +0x28 (0x5c6232, 0x5c6237). */
         uint32_t home = rd32(g_mem, fixture + 0x1c), away = rd32(g_mem, fixture + 0x20);
         fprintf(stderr, "recomp: season subs: friendly %s v %s, day %d of %d, word %04x\n",
-                readable(home) ? win_str(home + 4) : "-", readable(away) ? win_str(away + 4) : "-",
+                rt_readable(home) ? win_str(home + 4) : "-", rt_readable(away) ? win_str(away + 4) : "-",
                 (int16_t)rd16(g_mem, fixture + 0x2a), (int16_t)rd16(g_mem, fixture + 0x28),
                 rd16(g_mem, fixture + 0x4d));
     }

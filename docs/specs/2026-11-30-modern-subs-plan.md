@@ -178,7 +178,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
      Mostly 3 from 7 (World Cup, qualifiers, Brazil state leagues) or 3 from 5.
   4. The joiner runs only `run_network_client` 0x7fdc00 (0x81fe16): only the host's options count.
   Left for Phase 2: the items "From Phase 1" above, and the option names with the user. Next: Phase 2.
-- 2026-11-30: Phase 2 done (code, not committed). Build `build-modern` (new; `build-subs-8` kept as the `main`
+- 2026-11-30: Phase 2 done (code; commit 143d5546). Build `build-modern` (new; `build-subs-8` kept as the `main`
   reference).
   - Options `friendly_substitutions` and `friendly_bench` (`competition|0..15`, default 15; names as in the plan,
     kept by the user 2026-11-30), rows "Friendly subs" and "Friendly bench" on the Squads tab under "2026/27 subs
@@ -216,7 +216,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
     (all leagues) or in 14 days (England), so the run must play until the World Cup makes its fixtures, or find
     where it makes them, to see its 5 from 9.
   Next: Phase 3.
-- 2026-11-30: Phase 3 done (checks, and one fix; not committed). Build `build-modern`, reference `build-subs-8`
+- 2026-11-30: Phase 3 done (checks, and one fix; commit 934380bc). Build `build-modern`, reference `build-subs-8`
   (`main`).
   - Found: a stage whose parent is not yet in the competition table `[0xadadfc]` when `League::create_fixtures`
     0x6835c0 packs its prototype (0x6837ae) does not defer in 0x48f2d0, so the wrap gave it the counts of
@@ -277,7 +277,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
      screen, (c) the computer groups, (d) leave as now; recommendation (a) + (a+) + (b1) + the measurement of (c).
   The user chose (2026-11-30, "Decisions of the user"): (a) + (a+), (b1) and (b2), and the measurement of (c)
   first; Phases 5 to 8 added. Next: Phase 5.
-- 2026-11-30: Phase 5 done (code, not committed). Build `build-modern`; facts read in the original are in the research
+- 2026-11-30: Phase 5 done (code; commit 779775e3). Build `build-modern`; facts read in the original are in the research
   note, section "Phase 5".
   - A match in progress is never saved: the match screen is a flagged screen (0x718acd), and the autosave
     (0x7616d8) and Save Game (0x762714, "Unable To Save") refuse while one is open. So the count lives in host memory
@@ -315,7 +315,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
     drives the options screen), so the human count, the drag test and the box line have not run; the measurement
     without forced substitutions.
   Next: Phase 6.
-- 2026-11-30: Phase 6 done (code, not committed). Build `build-modern`; facts in the research note, section "Phase 6".
+- 2026-11-30: Phase 6 done (code; commit ac60c344). Build `build-modern`; facts in the research note, section "Phase 6".
   - The line: `rt_subs_opp_tactics_line` (match_subs.c), called from the wrap of `tactics_screen_build` 0x899ea0
     (columns.c) with the screen = slot 0 of the current node (`node_slot(0)`; the builder reads it first, 0x899fed..0x89a040;
     ecx is not the screen at entry). One text item of the current display (`Display::add_item` 0x55f990, 18 arguments),
@@ -336,7 +336,7 @@ From the user's choice after Phase 4 and the research note, section "Phase 4" (r
     of a human match (the screen's side), a network joiner. The count is the one at the screen's build: a substitution
     queued on the screen counts only on return, as the box does.
   Next: Phase 7.
-- 2026-11-30: Phase 7 done (checks and the measurement; not committed). Build `build-modern`.
+- 2026-11-30: Phase 7 done (checks and the measurement; commits 6920cfd6, 3479579c). Build `build-modern`.
   - Code: the injury call of `make_substitutions` (0x6d0e3f, return address 0x6d0e44) is logged under
     `RECOMP_MODERN_SUBS_LOG` as "subs opportunity: injury": the side's state before the call (no substitutes left,
     break, no limit, opportunity left, no opportunity left), used of limit, left, unused bench, made (`match_subs.c`).
