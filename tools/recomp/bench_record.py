@@ -43,7 +43,7 @@ Read in the original (clean 3.9.68 cm0102.exe):
   empty, as an unused substitute's row stays after 0x723350).
 
 With more than 9 substitutions players who came on are in extension rows too (Phase 3 of
-docs/specs/2026-11-27-subs-15-plan.md, at the end of this file): PlayerStats::record_match 0x7c0d70,
+docs/research/2026-11-27-subs-15-plan.md, at the end of this file): PlayerStats::record_match 0x7c0d70,
 TRANSFER_MANAGER::update_appearance_clauses_after_match 0x8c39f0 (omissions are counted from the squad list,
 0x8c3d05..0x8c3e16, so a named substitute who did not play counts the same with or without a row) and
 RulingBody::process_match 0x7e7ff0 walk them; the contract word of rows 20.. (0x4ca9b7) is a zero word.
@@ -204,7 +204,7 @@ PATCHES[0x7B5F2D] = (0x5B4, "(0x49u * " + _rows("R32(esp + 0x324u)", "(uint32_t)
 PATCHES[0x723634] = (0x323, "(R32(esp + 0x28u) >= 0xc4au ? 0u : 0x323u)")            # cmp [esp + 0x1c], 0x323
 PATCHES[0x723756] = (0x2DA, "(R32(esp + 0x28u) >= 0xc4au ? 0xffffffffu : 0x2dau)")    # cmp [esp + 0x1c], 0x2da
 
-# ---- With more than 9 substitutions (docs/specs/2026-11-27-subs-15-plan.md, Phase 3): players who came on are in
+# ---- With more than 9 substitutions (docs/research/2026-11-27-subs-15-plan.md, Phase 3): players who came on are in
 # extension rows too, so these readers after a match walk them. RECOMP_SUBS15_LOG prints what each reader takes from
 # an extension row (rt_bench_subs15_stats, _clauses, _discipline and _reader, bench_record.c); the calls run only
 # for rows 20.., which exist only with extension rows.
@@ -271,7 +271,7 @@ INSNS[0x4CA9B7] = ("mov eax, dword ptr [esp + 0x40]",
                    "eax = " + _call("rt_bench_record_position_word", ["R32(esp + 0x40u)", "(uint32_t)R8(esp + 0xeu)"])
                    + ";")
 
-# ---- Phase 4 (docs/specs/2026-11-27-subs-15-plan.md): more readers after a match walk the extension rows. Each
+# ---- Phase 4 (docs/research/2026-11-27-subs-15-plan.md): more readers after a match walk the extension rows. Each
 # skips a substitute who did not come on (or, Fine, walks only up to the last extension row of one who did), so
 # with 9 or fewer substitutions they read what they read before. RECOMP_SUBS15_LOG: one line a player taken from an
 # extension row (rt_bench_subs15_reader: the reader's name, the row index, the staff, the row).
@@ -440,7 +440,7 @@ INSNS.update({
 })
 PATCHES[0x7BD671] = (0x14, _rows(_CH, _CH_SIDE))                          # cmp dl, 0x14
 
-# ---- Phase 8 (docs/specs/2026-11-27-subs-15-plan.md): two more row walks after a match, found by the review.
+# ---- Phase 8 (docs/research/2026-11-27-subs-15-plan.md): two more row walks after a match, found by the review.
 
 # Comp_Stats::record_match_result 0x49f570 (league and cup matches: Cup::process_fixture 0x51a150, League::add_result
 # 0x685d30; record [esp+0x464], side [esp+0x40] 0..1 from 0x49f656, its offset side*0x625 in [esp+0x48] from
@@ -476,7 +476,7 @@ INSNS.update({
 })
 PATCHES[0x6B7C7F] = (0x14, _call("rt_bench_record_rows_played", [_RN, _RN_SIDE]))   # cmp ebx, 0x14
 
-# ---- Phase 5 (docs/specs/2026-11-27-subs-15-plan.md): the readers of the event log (+0x57: 50 entries of side,
+# ---- Phase 5 (docs/research/2026-11-27-subs-15-plan.md): the readers of the event log (+0x57: 50 entries of side,
 # row, type, minute; docs/research/2026-11-27-more-than-9-substitutions.md, "Event readers"). fill_match_record
 # gives a player in an extension row the row 20 + its index (rt_bench_record_event_row, bench_engine.py), and the
 # readers read the row byte signed, so a row of 20 or more goes to rt_bench_record_event_base (the extension row,

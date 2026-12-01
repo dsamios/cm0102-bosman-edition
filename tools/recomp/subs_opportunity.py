@@ -1,4 +1,4 @@
-"""Substitution opportunities (win/match_subs.c, win/subs_opportunity.h; docs/specs/2026-11-30-modern-subs-plan.md,
+"""Substitution opportunities (win/match_subs.c, win/subs_opportunity.h; docs/research/2026-11-30-modern-subs-plan.md,
 Phase 5; docs/research/2026-11-30-modern-subs.md, section "Phase 4").
 
 The readers of MATCH_MAN +0x17 (the substitutions left; MATCH_MAN of side s at engine +0x9032 + s*0xd0, so +0x17 is

@@ -1,6 +1,6 @@
 # Modern substitution rules (research, 2026-11-30)
 
-Research for [the modern subs plan](../specs/2026-11-30-modern-subs-plan.md). No code changed. Read in the clean
+Research for [the modern subs plan](2026-11-30-modern-subs-plan.md). No code changed. Read in the clean
 3.9.68 cm0102.exe with `tools/research/orig.py` (`dis`, `scan`, `calls`), unless a line says otherwise.
 
 Words: a fixture holds its counts in the word `+0x4d`: the bench (named substitutes) in bits 0 to 3, the

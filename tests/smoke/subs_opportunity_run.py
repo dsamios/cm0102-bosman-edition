@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Substitution opportunities in a watched match (docs/specs/2026-11-30-modern-subs-plan.md, Phase 7).
+"""Substitution opportunities in a watched match (docs/research/2026-11-30-modern-subs-plan.md, Phase 7).
 
 Usage: python3 tests/smoke/subs_opportunity_run.py <cm0102_recomp> <game folder> <out folder> --dir <fixtures folder>
 

@@ -12,7 +12,7 @@
  *   hold other staff does not;
  * - the save part: encode, a reset, decode, and the read gives the same rows; a damaged part is refused and
  *   leaves the slots as they were;
- * - the commentary (Phase 5 of docs/specs/2026-11-27-subs-15-plan.md): the slot of each named player gives the row
+ * - the commentary (Phase 5 of docs/research/2026-11-27-subs-15-plan.md): the slot of each named player gives the row
  *   that holds him after the fill, after a read of the slot and after a reload of the part (version 2); a version 1
  *   part gives the rows and no map (the slot itself); event rows 20.. give the extension rows;
  * - a bench of 9 and the layouts off: no extension rows, 20 rows. */
@@ -218,7 +218,7 @@ static int check_scout(uint32_t record)
 }
 
 
-/* Phase 5 of docs/specs/2026-11-27-subs-15-plan.md: the commentary's slot of each named player gives the row that
+/* Phase 5 of docs/research/2026-11-27-subs-15-plan.md: the commentary's slot of each named player gives the row that
  * holds him (a filled record), and an event row of 20 or more gives his extension row. */
 static int check_events(uint32_t record)
 {

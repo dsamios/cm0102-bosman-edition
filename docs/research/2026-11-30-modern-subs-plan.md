@@ -20,7 +20,7 @@ Builds on the bench of 15 and up to 15 substitutions (merged into the fork's `ma
 
 Each phase is one session. Run `/clear` between phases and start the next with:
 
-> Read docs/specs/2026-11-30-modern-subs-plan.md and do Phase N. Follow its rules.
+> Read docs/research/2026-11-30-modern-subs-plan.md and do Phase N. Follow its rules.
 
 ## Decisions of the user
 

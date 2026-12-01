@@ -1,7 +1,7 @@
 /* Substitution opportunities (Law 3 of 2026/27): a side that may use more than 3 substitutes in a match that is not a
  * friendly has 3 opportunities during play to bring them on; several substitutes in one stoppage are one opportunity,
  * and the breaks (before kick-off, half-time, before extra time, half-time of extra time) use none. A match that goes
- * to extra time gives one more opportunity. docs/specs/2026-11-30-modern-subs-plan.md, Phase 5;
+ * to extra time gives one more opportunity. docs/research/2026-11-30-modern-subs-plan.md, Phase 5;
  * docs/research/2026-11-30-modern-subs.md, section "Phase 4".
  *
  * No game memory: match_subs.c reads the engine and calls these, so tests/recomp/test_subs_opportunity.c checks every

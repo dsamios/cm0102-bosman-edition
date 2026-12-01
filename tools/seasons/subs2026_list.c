@@ -4,7 +4,7 @@
  * Usage: subs2026_list <rules.tsv>
  * One line per class file: file, class, kind (league, cup, comp), which counts the table gives (both, one, none),
  * the substitutes used and the season of its row, the bench and the season of its row (-1 and 0: no count).
- * tests/smoke/modern_subs_run.py reads it (docs/specs/2026-11-30-modern-subs-plan.md, Phase 3). */
+ * tests/smoke/modern_subs_run.py reads it (docs/research/2026-11-30-modern-subs-plan.md, Phase 3). */
 #include "season_rules.h"
 #include "season_subs_rule.h"
 #include <stdio.h>

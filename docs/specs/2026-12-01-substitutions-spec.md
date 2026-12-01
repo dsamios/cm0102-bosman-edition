@@ -1,7 +1,7 @@
 # Substitutions: bench of 15, up to 15 substitutions, 2026/27 rules
 Status: Built on branch `modern-subs` (pushed to `origin`). The bench and the 15 substitutions are on `main` (merged 2026-11-30, PR #1). The 2026/27 rules are not merged yet.
 
-Written after the work, from the three working documents, which stay as the log of each phase: [bench of 15](2026-11-26-bench-15-progress.md), [up to 15 substitutions](2026-11-27-subs-15-plan.md) and [2026/27 rules](2026-11-30-modern-subs-plan.md). The research behind the 2026/27 rules is in [docs/research/2026-11-30-modern-subs.md](../research/2026-11-30-modern-subs.md).
+Written after the work, from the three working documents, which stay as the log of each phase: [bench of 15](../research/2026-11-26-bench-15-progress.md), [up to 15 substitutions](../research/2026-11-27-subs-15-plan.md) and [2026/27 rules](../research/2026-11-30-modern-subs-plan.md). The research behind the 2026/27 rules is in [docs/research/2026-11-30-modern-subs.md](../research/2026-11-30-modern-subs.md).
 
 ## Problem
 

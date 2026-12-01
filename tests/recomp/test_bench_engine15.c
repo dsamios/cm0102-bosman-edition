@@ -292,7 +292,7 @@ static int expect_extension(uint32_t engine, const uint8_t (*want)[2], size_t n,
     return 0;
 }
 
-/* More than 9 came on (docs/specs/2026-11-27-subs-15-plan.md, Phases 2 and 5): the last on the bench give up rows
+/* More than 9 came on (docs/research/2026-11-27-subs-15-plan.md, Phases 2 and 5): the last on the bench give up rows
  * 11..19, those without a logged event first; a substitution (0x1f5b) is in the commentary list but not in the log.
  * Rows 11..19 keep bench order. Past row 19 the extension rows hold the rest who came on, then the unused ones, and
  * an event of one of them gets row 20 + its index there. The came-on list has 11 entries a side; later ones go to

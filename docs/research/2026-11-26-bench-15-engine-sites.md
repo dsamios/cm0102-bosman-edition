@@ -1,6 +1,6 @@
 # Bench of 15: engine sites that depend on 20 players a side
 
-Generated 2026-11-26 by reading the original (capstone on clean 3.9.68 cm0102.exe) and build-b15/recomp/gen. Proposals assume the inserted layout; the append layout of docs/specs/2026-11-26-bench-15-progress.md changes the expressions, not the sites. Coincidental 20s are listed at the end.
+Generated 2026-11-26 by reading the original (capstone on clean 3.9.68 cm0102.exe) and build-b15/recomp/gen. Proposals assume the inserted layout; the append layout of docs/research/2026-11-26-bench-15-progress.md changes the expressions, not the sites. Coincidental 20s are listed at the end.
 
 
 #### 0x6b4360 MATCH_DAY::play_matches

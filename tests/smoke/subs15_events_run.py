@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Events of players in extension rows on the match screens (docs/specs/2026-11-27-subs-15-plan.md, Phase 5). Manual.
+"""Events of players in extension rows on the match screens (docs/research/2026-11-27-subs-15-plan.md, Phase 5). Manual.
 
 Usage: python3 tests/smoke/subs15_events_run.py <cm0102_recomp> <game folder> <out folder> --dir <fixtures folder>
        [seed ...]

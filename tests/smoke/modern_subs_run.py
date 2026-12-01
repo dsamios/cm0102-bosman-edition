@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""2026/27 substitution rules (docs/specs/2026-11-30-modern-subs-plan.md, Phase 3): every new fixture gets the counts
+"""2026/27 substitution rules (docs/research/2026-11-30-modern-subs-plan.md, Phase 3): every new fixture gets the counts
 of the Phase 2 rule.
 
 Usage: python3 tests/smoke/modern_subs_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--all]

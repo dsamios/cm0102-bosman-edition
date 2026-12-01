@@ -1,4 +1,4 @@
-"""Bench of 15: the assistant's "Pick best team" (bench_layout.h, docs/specs/2026-11-26-bench-15-progress.md).
+"""Bench of 15: the assistant's "Pick best team" (bench_layout.h, docs/research/2026-11-26-bench-15-progress.md).
 
 The Assistant drop-down of the squad screen 0x456900 is runtime code (win/assistant.c): its three pick items
 call picker_pick (win/picker.c), which picks 11 + the substitutes named by the club's next fixture (fixture

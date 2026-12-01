@@ -1,5 +1,5 @@
 /* The Tactics selection store of the game in play with the selection layout on (bench of 15,
- * docs/specs/2026-11-26-bench-15-progress.md, bench_layout.h). Nothing here changes a game while
+ * docs/research/2026-11-26-bench-15-progress.md, bench_layout.h). Nothing here changes a game while
  * rt_bench_selection_probe is 0 (play): each wrap then calls the original only.
  *
  * The store is the object at [0xde1d08]: +0x601 the record table, +0x605 the record count. A record of

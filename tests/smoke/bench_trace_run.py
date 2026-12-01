@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bench layouts change no decision of the game (docs/specs/2026-11-26-bench-15-progress.md).
+"""The bench layouts change no decision of the game (docs/research/2026-11-26-bench-15-progress.md).
 
 Usage: python3 tests/smoke/bench_trace_run.py <cm0102_recomp> <game folder> <out folder> [--layout engine,screen,selection]
        [--days n]

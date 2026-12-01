@@ -32,7 +32,7 @@ if [ "$same" != --no-same-save ]; then
     # Match records keep every named substitute (extension rows), across a save and a load.
     step record-play python3 "$here/tests/smoke/bench_record_run.py" "$program" "$game" "$out/record-play"
     # Up to 15 substitutions: 14 days with bench_size = substitutions = 15 and forced substitutions, repeatable, the
-    # readers of extension rows (docs/specs/2026-11-27-subs-15-plan.md).
+    # readers of extension rows (docs/research/2026-11-27-subs-15-plan.md).
     step subs15 python3 "$here/tests/smoke/subs15_run.py" "$program" "$game" "$out/subs15"
 fi
 [ $failed = 0 ] && echo PASS || echo FAIL

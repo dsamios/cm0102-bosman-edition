@@ -1,5 +1,5 @@
 /* The counts of a new fixture (src/recomp_rt/win/subs_choice.h): every case of the rule of the modern subs plan,
- * Phase 2 (docs/specs/2026-11-30-modern-subs-plan.md), without a game. Each case runs for every word low byte and
+ * Phase 2 (docs/research/2026-11-30-modern-subs-plan.md), without a game. Each case runs for every word low byte and
  * every count, and is checked against the rule written out once more below. */
 #include "subs_choice.h"
 

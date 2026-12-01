@@ -1,5 +1,5 @@
 /* The counts of a new fixture: which of the competition's own counts, the 2026/27 rules table, the player's counts
- * and the friendly pair it takes (docs/specs/2026-11-30-modern-subs-plan.md, Phase 2; the rule is the table "Rule
+ * and the friendly pair it takes (docs/research/2026-11-30-modern-subs-plan.md, Phase 2; the rule is the table "Rule
  * for the code" of docs/research/2026-11-30-modern-subs.md). No game memory: season_kind_subs.c reads the options
  * and the fixture and writes the word, so a test can check every case (tests/recomp/test_subs_choice.c).
  *
