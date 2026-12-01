@@ -1,13 +1,20 @@
 /* The counts of a new fixture (subs_choice.h). */
 #include "subs_choice.h"
 
+/* The value of one count and where it came from; -1 with SUBS_FROM_OWN when the fixture keeps its own. */
 static int pick(const SubsInput *in, int table, int counts, int pair, SubsFrom *from)
 {
     if (in->modern && in->friendly) {
-        if (pair >= 0) return *from = SUBS_FROM_FRIENDLY, pair;
-    } else {
-        if (in->modern && table >= 0) return *from = SUBS_FROM_TABLE, table;
-        if (counts >= 0) return *from = SUBS_FROM_COUNTS, counts;
+        if (pair >= 0) {
+            *from = SUBS_FROM_FRIENDLY;
+            return pair;
+        }
+    } else if (in->modern && table >= 0) {
+        *from = SUBS_FROM_TABLE;
+        return table;
+    } else if (counts >= 0) {
+        *from = SUBS_FROM_COUNTS;
+        return counts;
     }
     *from = SUBS_FROM_OWN;
     return -1;

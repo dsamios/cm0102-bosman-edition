@@ -45,6 +45,8 @@
 #define TEXT_BYTES 0x2700u
 
 int rt_subs_friendly_record(uint32_t rec);   /* season_kind_subs.c: Friendly::is_friendly_competition 0x5c6710 */
+int rt_subs_logging(void);                   /* season_kind_subs.c: RECOMP_MODERN_SUBS_LOG */
+const char *rt_subs_club_name(uint32_t club);   /* season_kind_subs.c: the club's name, or "-" */
 
 typedef struct {
     uint32_t engine;          /* 0: free */
@@ -60,13 +62,6 @@ static Match matches[MATCHES];
 
 static int readable(uint32_t p) { return p >= 0x10000u && p < 0xfff00000u; }
 
-static int logging(void)
-{
-    static int on = -1;
-    if (on < 0) on = getenv("RECOMP_MODERN_SUBS_LOG") && *getenv("RECOMP_MODERN_SUBS_LOG");
-    return on;
-}
-
 static Match *match_of(uint32_t engine)
 {
     if (!engine) return NULL;
@@ -75,14 +70,20 @@ static Match *match_of(uint32_t engine)
     return NULL;
 }
 
+/* A side's MATCH_MAN in an engine. */
+static uint32_t man_of(uint32_t engine, int side) { return engine + ENGINE_MAN + (uint32_t)side * MAN_BYTES; }
+
 /* The match and side of a MATCH_MAN. */
 static Match *match_of_man(uint32_t man, int *side)
 {
     for (int i = 0; i < MATCHES; i++) {
         uint32_t e = matches[i].engine;
         if (!e) continue;
-        if (man == e + ENGINE_MAN) return *side = 0, &matches[i];
-        if (man == e + ENGINE_MAN + MAN_BYTES) return *side = 1, &matches[i];
+        for (int s = 0; s < 2; s++)
+            if (man == man_of(e, s)) {
+                *side = s;
+                return &matches[i];
+            }
     }
     return NULL;
 }
@@ -94,18 +95,17 @@ static int in_break(uint32_t engine)
     return subs_opp_break(rd8(g_mem, engine) != 0, rd8(g_mem, engine + ENGINE_STATE), clock_of(engine));
 }
 
-/* A club's name for a log line: club +4 when club is a record of the club table [0xae23b4] (0x245 bytes a record,
- * [0xae235c] records), else "-". */
-static const char *club_name(uint32_t club)
-{
-    uint32_t table = rd32(g_mem, 0xae23b4), count = rd32(g_mem, 0xae235c);
-    if (!readable(table) || club < table || (club - table) % 0x245u || (club - table) / 0x245u >= count) return "-";
-    return win_str(club + 4);
-}
-
 static const char *side_name(const Match *m, int side)
 {
-    return readable(m->fixture) ? club_name(rd32(g_mem, m->fixture + (side ? 0x20u : 0x1cu))) : "-";
+    return readable(m->fixture) ? rt_subs_club_name(rd32(g_mem, m->fixture + (side ? 0x20u : 0x1cu))) : "-";
+}
+
+/* The head of a log line about one side: "recomp: subs opportunity: <lead>A v B, side N (club)", the lead "" or
+ * "injury, " or "total ". The caller finishes the line. */
+static void log_side(const char *lead, const Match *m, int side)
+{
+    fprintf(stderr, "recomp: subs opportunity: %s%s v %s, side %d (%s)", lead, side_name(m, 0), side_name(m, 1), side,
+            side_name(m, side));
 }
 
 void rt_subs_opp_match_start(uint32_t engine)
@@ -132,11 +132,11 @@ void rt_subs_opp_match_start(uint32_t engine)
     int friendly = rt_subs_friendly_record(rec) || reserve;
     int used = (rd16(g_mem, fixture + 0x4d) >> 4) & 0xf;
     *m = (Match){engine, fixture, 0, {subs_opp_start(friendly, used), subs_opp_start(friendly, used)}};
-    if (logging())
+    if (rt_subs_logging())
         fprintf(stderr, "recomp: subs opportunity: start %s v %s%s%s, used %d, limit %d, left %u and %u\n",
                 side_name(m, 0), side_name(m, 1), reserve ? " (B or Under 21)" : friendly ? " (friendly)" : "",
                 rd8(g_mem, engine) ? " (quick)" : "", used, m->side[0].limit,
-                rd8(g_mem, engine + ENGINE_MAN + MAN_LEFT), rd8(g_mem, engine + ENGINE_MAN + MAN_BYTES + MAN_LEFT));
+                rd8(g_mem, man_of(engine, 0) + MAN_LEFT), rd8(g_mem, man_of(engine, 1) + MAN_LEFT));
 }
 
 /* The substitutions left that a reader of MATCH_MAN +0x17 sees: value, or 0 when the side has no opportunity left
@@ -152,17 +152,17 @@ uint32_t rt_subs_opp_left(uint32_t man, uint32_t value)
 /* A side's substitutions left went from before to now: count the opportunity. who: "computer" or "human". */
 static void note(Match *m, int side, uint32_t before, const char *who)
 {
-    uint32_t engine = m->engine, now = rd8(g_mem, engine + ENGINE_MAN + (uint32_t)side * MAN_BYTES + MAN_LEFT);
+    uint32_t engine = m->engine, now = rd8(g_mem, man_of(engine, side) + MAN_LEFT);
     if (now >= before) return;
     int clock = clock_of(engine), brk = in_break(engine);
     SubsOpp *o = &m->side[side];
     int new_one = subs_opp_note(o, brk, clock);
-    if (logging())
-        fprintf(stderr, "recomp: subs opportunity: %s v %s, side %d (%s), %s, minute %d (clock %d), %u on, %s, "
-                        "opportunity %d of %d%s\n",
-                side_name(m, 0), side_name(m, 1), side, side_name(m, side), who, clock / 11, clock, before - now,
-                brk ? "break" : new_one ? "play" : "play, same stoppage", o->used, o->limit,
+    if (rt_subs_logging()) {
+        log_side("", m, side);
+        fprintf(stderr, ", %s, minute %d (clock %d), %u on, %s, opportunity %d of %d%s\n", who, clock / 11, clock,
+                before - now, brk ? "break" : new_one ? "play" : "play, same stoppage", o->used, o->limit,
                 o->limit && o->used > o->limit ? " (over the limit)" : "");
+    }
 }
 
 /* The injury call of make_substitutions: `call 0x6e1090` at 0x6d0e3f (in 0x6d0b60, after `push 0` and `lea ecx,
@@ -177,10 +177,10 @@ static void injury_line(Match *m, int side, uint32_t before, uint32_t after, int
     const SubsOpp *o = &m->side[side];
     const char *state = !before ? "no substitutes left" : brk ? "break" : !o->limit ? "no limit" :
                         allowed ? "opportunity left" : "no opportunity left";
-    fprintf(stderr, "recomp: subs opportunity: injury, %s v %s, side %d (%s), minute %d (clock %d), %s, used %d of %d, "
-                    "left %u, unused bench %d, made %u\n",
-            side_name(m, 0), side_name(m, 1), side, side_name(m, side), clock_of(m->engine) / 11,
-            clock_of(m->engine), state, o->used, o->limit, before, unused, before > after ? before - after : 0);
+    log_side("injury, ", m, side);
+    fprintf(stderr, ", minute %d (clock %d), %s, used %d of %d, left %u, unused bench %d, made %u\n",
+            clock_of(m->engine) / 11, clock_of(m->engine), state, o->used, o->limit, before, unused,
+            before > after ? before - after : 0);
 }
 
 /* MATCH_MAN::make_substitutions 0x6e1090, thiscall (flag), ret 4: the computer's substitutions (2.1 of the note). */
@@ -191,7 +191,7 @@ RT_WRAP(006e1090, make_substitutions_count)
     int side;
     Match *m = match_of_man(man, &side);
     uint32_t before = m ? rd8(g_mem, man + MAN_LEFT) : 0;
-    int injury = m && from == INJURY_FROM_MAKE && logging();
+    int injury = m && from == INJURY_FROM_MAKE && rt_subs_logging();
     int brk = 0, allowed = 1, unused = 0;
     if (injury) {
         brk = in_break(m->engine);
@@ -213,7 +213,7 @@ RT_WRAP(008a80d0, apply_changes_count)
     uint32_t screen = cpu.ecx, engine = readable(screen) ? rd32(g_mem, screen + 4) : 0;
     Match *m = match_of(engine);
     int side = m ? (int8_t)rd8(g_mem, screen + 0xde9) : -1;
-    uint32_t man = engine + ENGINE_MAN + (uint32_t)side * MAN_BYTES;
+    uint32_t man = man_of(engine, side);
     uint32_t before = side == 0 || side == 1 ? rd8(g_mem, man + MAN_LEFT) : 0;
     o_008a80d0();
     if (m && (side == 0 || side == 1) && !rt_unwinding) note(m, side, before, "human");
@@ -238,16 +238,16 @@ void rt_subs_opp_extra_time(uint32_t engine)
     if (!m || m->extra_time) return;
     m->extra_time = 1;
     for (int side = 0; side < 2; side++) {
-        uint32_t man = engine + ENGINE_MAN + (uint32_t)side * MAN_BYTES;
+        uint32_t man = man_of(engine, side);
         int left = rd8(g_mem, man + MAN_LEFT), unused = unused_bench(man);
         int more = subs_opp_extra_sub(left, unused);
         if (more != left) wr8(g_mem, man + MAN_LEFT, (uint32_t)more);
         subs_opp_extra_time(&m->side[side]);
-        if (logging())
-            fprintf(stderr, "recomp: subs opportunity: %s v %s, side %d (%s), extra time: substitutions left %d -> "
-                            "%d (unused bench %d), opportunities used %d of %d\n",
-                    side_name(m, 0), side_name(m, 1), side, side_name(m, side), left, more, unused,
-                    m->side[side].used, m->side[side].limit);
+        if (rt_subs_logging()) {
+            log_side("", m, side);
+            fprintf(stderr, ", extra time: substitutions left %d -> %d (unused bench %d), opportunities used %d of %d\n",
+                    left, more, unused, m->side[side].used, m->side[side].limit);
+        }
     }
 }
 
@@ -280,13 +280,13 @@ RT_WRAP(006b97a0, engine_free_subs)
 {
     Match *m = rt_unwinding ? NULL : match_of(cpu.ecx);
     if (m) {
-        if (logging())
-            for (int side = 0; side < 2; side++)
-                fprintf(stderr, "recomp: subs opportunity: total %s v %s, side %d (%s): %d opportunities of %d%s, "
-                                "%d at breaks, substitutions left %u\n",
-                        side_name(m, 0), side_name(m, 1), side, side_name(m, side), m->side[side].used,
-                        m->side[side].limit, m->extra_time ? " (extra time)" : "", m->side[side].at_break,
-                        rd8(g_mem, m->engine + ENGINE_MAN + (uint32_t)side * MAN_BYTES + MAN_LEFT));
+        if (rt_subs_logging())
+            for (int side = 0; side < 2; side++) {
+                log_side("total ", m, side);
+                fprintf(stderr, ": %d opportunities of %d%s, %d at breaks, substitutions left %u\n",
+                        m->side[side].used, m->side[side].limit, m->extra_time ? " (extra time)" : "",
+                        m->side[side].at_break, rd8(g_mem, man_of(m->engine, side) + MAN_LEFT));
+            }
         m->engine = 0;
     }
     o_006b97a0();
@@ -346,6 +346,6 @@ void rt_subs_opp_tactics_line(uint32_t screen)
     uint32_t w[18] = {2, LINE_X1, LINE_Y1, LINE_X2, LINE_Y2, 0, 0, 0, 0, 0, LINE_FLAGS, LINE_FONT, LINE_TEXT,
                       line_text, 0, 0, 0, 0xffffffffu};
     call_this(WIDGET_CREATE, display, 18, w);
-    if (logging())
+    if (rt_subs_logging())
         fprintf(stderr, "recomp: subs opportunity: tactics line, side %d, %d left\n", side, left);
 }

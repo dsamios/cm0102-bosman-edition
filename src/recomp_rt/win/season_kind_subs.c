@@ -141,7 +141,8 @@ static void apply(uint32_t comp)
     }
 }
 
-static int modern_logging(void)
+/* RECOMP_MODERN_SUBS_LOG, read once: this file and match_subs.c print their lines under it. */
+int rt_subs_logging(void)
 {
     static int on = -1;
     if (on < 0) on = getenv("RECOMP_MODERN_SUBS_LOG") && *getenv("RECOMP_MODERN_SUBS_LOG");
@@ -167,7 +168,8 @@ static int friendly_competition(uint32_t comp)
 
 /* The name of a club for a log line: club +4 when club is a record of the club table [0xae23b4] (0x245 bytes a
  * record, [0xae235c] records, as season_mls.c reads them), else "-". */
-static const char *club_name(uint32_t club)
+/* Also used by match_subs.c for its log lines. */
+const char *rt_subs_club_name(uint32_t club)
 {
     uint32_t table = rd32(g_mem, 0xae23b4), count = rd32(g_mem, 0xae235c);
     if (!readable(table) || club < table || (club - table) % 0x245u || (club - table) / 0x245u >= count) return "-";
@@ -262,7 +264,7 @@ static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
         .test_bench = -1,
     };
     /* A stage takes its parent's rule (stage_parent); the log names the parent's file with "(stage)". */
-    uint32_t rule = in.modern || modern_logging() ? rule_comp(comp) : comp;
+    uint32_t rule = in.modern || rt_subs_logging() ? rule_comp(comp) : comp;
     const char *file = readable(rule) ? season_change_file(rule) : "?";
     if (in.modern) {
         in.friendly = friendly || friendly_competition(rule);
@@ -278,14 +280,14 @@ static void override_fixture(uint32_t comp, uint32_t fixture, int friendly)
     uint32_t word = rd16(g_mem, fixture + 0x4d);
     SubsChoice c = subs_choose(&in, word);
     if (c.word != word) wr16(g_mem, fixture + 0x4d, c.word);
-    if (modern_logging()) {
+    if (rt_subs_logging()) {
         /* The clubs at +0x1c and +0x20, the name at club +4; the day and year at +0x2a and +0x28 (0x5c6218..
          * 0x5c6237). A prototype that a setter fills before its clubs (Cup and League) holds what the stack held:
          * a club is printed only when it is a record of the club table, else "-". */
         fprintf(stderr, "recomp: modern subs: %s%s%s %s v %s, day %d of %d: bench %u (%s), used %u (%s), word %04x\n",
                 file, rule != comp ? " (stage)" : "", in.modern && in.friendly ? " (friendly)" : "",
-                club_name(rd32(g_mem, fixture + 0x1c)),
-                club_name(rd32(g_mem, fixture + 0x20)), (int16_t)rd16(g_mem, fixture + 0x2a),
+                rt_subs_club_name(rd32(g_mem, fixture + 0x1c)),
+                rt_subs_club_name(rd32(g_mem, fixture + 0x20)), (int16_t)rd16(g_mem, fixture + 0x2a),
                 (int16_t)rd16(g_mem, fixture + 0x28), c.word & 0xfu, subs_from_name(c.bench_from),
                 (c.word >> 4) & 0xfu, subs_from_name(c.used_from), c.word);
     }
