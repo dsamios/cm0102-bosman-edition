@@ -455,3 +455,44 @@ Read in the clean 3.9.68 cm0102.exe with `tools/research/orig.py`; the code is `
   engine is followed and the line is not added.
 - **Default options.** The tactics screen of the new build is byte-identical to `main`'s (build-subs-8) with the
   option off (same save, `tac_run` at widescreen, `cmp` of 3-tactics.bmp).
+
+## Computer balance (2026-12-02)
+
+The user saw the computer bring on fewer substitutes than allowed in a watched match under the 2026/27 rules. Facts
+read in the original and measured with logs (`RECOMP_MODERN_SUBS_LOG`, the line `subs call:` per computer call of a
+followed match; England 2001/02, 45 days, `tests/smoke/modern_subs_run.py --natural`, and a new game in 2026/27 with
+changing rules on).
+
+1. **When the computer calls.** `CM3_MATCH_ENGINE::handle_stoppage` 0x6c54a0 calls `make_substitutions` 0x6e1090 at
+   0x6c5854 (side 0) and 0x6c59f9 (side 1) only from minute 10 + random(50) (`push 0x32`, `call 0x90cfc0`, `add eax,
+   0xa` at 0x6c581f..0x6c582a) and when more than 55 clock units have passed since its last call (`cmp eax, 0x37` at
+   0x6c5847). A shorter gap (33) changed nothing measurable (17% to 18% of sides used up with substitutes left).
+2. **Quick matches make no substitutions.** In the measured runs every limited side that used no opportunity was in a
+   quick match (`quick_simulate_match` 0x6beeb0, the engine byte +0): it has no stoppage calls. This is the original's
+   behaviour and the same with the option off.
+3. **Most calls change nothing, by design.** 68% of computer calls with substitutes left brought nobody on in the
+   2026/27 run, 75% in the changing-rules run (no limit). The picker `match_man_assign_players_to_positions` 0x6e2000
+   scores each candidate with `match_man_score_player_for_role` 0x6e2f20 (calls at 0x6e2406 and 0x6e2482) and keeps the
+   player on the pitch unless a bench player scores higher (`cmp`/`jle` at 0x6e2422, `cmp`/`jge` at 0x6e248e). The scorer
+   adds a table value `[0xa15cfc + rating * 4]` (0x6e30d5) and, with flag 0x800, the condition from 0x62c590
+   (0x6e2fc6, divided by 100 at 0x6e2fda..0x6e2fe9). A score log per candidate (removed after the check) showed: the
+   best bench candidate has the same key position rating (20) and condition (mean 9664 against 9645) as the player on
+   the pitch, the slot arguments (8 to 10) and the match record (argument 2) are set alike for both, yet the player on
+   the pitch leads by about 7000 to 12000 (medians per slot). The term was not traced: only parts of the scorer's 3836
+   lines were read (its start, the condition call and the flag 0x200 branch at 0x6e34a0). Inference: it reads
+   per-player match state.
+4. **Per side the computer uses its opportunities.** In full-engine matches with 5 allowed: 66% of sides use all 3
+   opportunities, at median minutes 51, 60 and 70, and bring on 3.45 on average (3: 48%, 4: 30%, 5: 13%): 75% of its
+   opportunities bring on one player, so with 3 opportunities it mostly stops at 3, where the human brings two or three
+   at once.
+5. **A bonus for the bench at every call** (RECOMP_SUBS_BENCH_BONUS, removed): 12000 raised the sides using all 3 to
+   79% but moved the first change from minute 51 to 23. Not kept.
+
+**Kept (match_subs.c), only under `modern_substitutions`:** (a) after a stoppage call that brought someone on, while
+the side has more substitutes left than opportunities left, `make_substitutions` runs again at the same clock, at most
+twice (the same stoppage, so no new opportunity, and the picker still decides); (b) when that stoppage used the side's
+last opportunity at minute 70 or later, one more call gives each unused bench player 30000 in the picker's score, so
+the remaining places the picker weighs are filled from the bench. Measured (same 45 days): average brought on 3.45 ->
+3.69 (a) -> 3.88 (a and b); 4 or more 43% -> 59% -> 64%; all 5 13% -> 19% -> 33%; median change minutes 51/60/70 ->
+52/61/71. The opportunity checks pass and no side goes over its limit. The line `subs last:` logs who came on and who
+went off in the call of (b), with a flag when a goalkeeper comes on and no goalkeeper goes off.
