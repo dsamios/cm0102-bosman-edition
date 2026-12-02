@@ -50,6 +50,14 @@ With the default options the game plays and saves as before.
 - The computer's use is measured first. A grouping rule for the computer (Phase 8) is only made if the user asks; the measurement does not show the need.
 - All of this only while `modern_substitutions` is on.
 
+### Computer balance (user, 2026-12-02)
+
+- Problem seen by the user: in a watched match the computer brought on fewer substitutes than allowed. With 3 opportunities the computer brings on one player in 75% of its opportunities, so a side allowed 5 mostly stopped at 3, where the human brings on two or three at once.
+- Kept, only under `modern_substitutions`: a follow-up in the same stoppage (at most twice, while the side has more substitutes left than opportunities left; the game's picker still decides), and on the last opportunity at minute 70 or later one more call that favours the unused bench (a picker bonus of 30000).
+- Rejected: a shorter gap between the computer's calls (no effect) and a bench bonus at every call (the first change moved to minute 23).
+- Not changed: quick matches, which make no substitutions in the original either.
+- Research: [docs/research/2026-11-30-modern-subs.md](../research/2026-11-30-modern-subs.md), section "Computer balance".
+
 ### Where the code is
 
 - The counts are chosen in the pure `subs_choose` (`src/recomp_rt/win/subs_choice.c`) and written by `override_fixture` (`src/recomp_rt/win/season_kind_subs.c`) at the setters of each competition and the friendly hook. The MLS regular season has its own hooks (`rt_fixture_subs`).
@@ -65,6 +73,8 @@ With the default options the game plays and saves as before.
 - The tactics screen with the default options is byte-identical to `main` (the screenshots compared with `cmp`).
 - A human match: `tests/smoke/subs_opportunity_run.py` (Arsenal v W.B.A., 3 play opportunities at minutes 25, 45 and 70, one break counted at 2, the tactics line reads 3, 2, 1, 0, the total reads 3 of 3 and 1 at breaks, full time with no message box). The visits wait for the match minute (`minute:N` in `waits.c`, read from the one live match engine that `match_subs.c` follows, so it needs `modern_substitutions = on`), not for real seconds. Passes on two runs of one build (2026-12-01). Earlier runs failed because the visits were timed in real seconds and landed before kick-off on this machine.
 - A computer season: `tests/smoke/modern_subs_run.py`, England 2001/02, 45 days, two runs of one save with the same opportunity lines. With forced substitutions: 2196 matches, none over the limit. Natural (the computer's own): 2207 matches, 764 sides ended with the opportunities used up and substitutes left, 171 injuries, none at the limit, none with no substitute left.
+
+- Computer balance (2026-12-02, `tests/smoke/modern_subs_run.py --natural`, England, 45 days, sides allowed 5 in full-engine matches): average brought on 3.45 before, 3.88 after; 4 or more 43% to 64%; all 5 13% to 33%; median minutes of the three changes 51/60/70 before, 52/61/71 after; no side over its limit. In 105 last-opportunity calls no goalkeeper was put in an outfield place (`subs last:` lines). CTest 146 of 146, the bench gate (15 steps) and the default-option same-save check against `main` pass on the same build.
 
 ## Out of scope
 

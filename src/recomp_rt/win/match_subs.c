@@ -48,6 +48,7 @@ typedef struct {
     uint32_t engine;          /* 0: free */
     uint32_t fixture;
     int extra_time;
+    int modern;               /* modern_substitutions on: the limits and the extra-time substitute apply */
     SubsOpp side[2];
 } Match;
 
@@ -107,7 +108,10 @@ void rt_subs_opp_match_start(uint32_t engine)
 {
     Match *m = match_of(engine);
     if (m) m->engine = 0;
-    if (rt_unwinding || !options_bool(OPT_MODERN_SUBSTITUTIONS) || !rt_readable(engine)) return;
+    int modern = options_bool(OPT_MODERN_SUBSTITUTIONS);
+    /* With the option off the match is followed only for the call log (RECOMP_SUBS_CALL_FOLLOW): no limit, no
+     * extra substitute, so the match plays as the original's. */
+    if (rt_unwinding || !rt_readable(engine) || (!modern && !getenv("RECOMP_SUBS_CALL_FOLLOW"))) return;
     uint32_t fixture = rd32(g_mem, engine + ENGINE_FIXTURE);
     if (!rt_readable(fixture)) return;
     if (!m) {
@@ -126,7 +130,9 @@ void rt_subs_opp_match_start(uint32_t engine)
     int reserve = rt_readable(rec) && (id == rd32(g_mem, 0x9cf794) || id == rd32(g_mem, 0x9cf798));
     int friendly = rt_subs_friendly_record(rec) || reserve;
     int used = (rd16(g_mem, fixture + 0x4d) >> 4) & 0xf;
-    *m = (Match){engine, fixture, 0, {subs_opp_start(friendly, used), subs_opp_start(friendly, used)}};
+    SubsOpp side0 = subs_opp_start(friendly, used), side1 = subs_opp_start(friendly, used);
+    if (!modern) side0.limit = side1.limit = 0;
+    *m = (Match){engine, fixture, 0, modern, {side0, side1}};
     if (rt_subs_logging())
         fprintf(stderr, "recomp: subs opportunity: start %s v %s%s%s, used %d, limit %d, left %u and %u\n",
                 side_name(m, 0), side_name(m, 1), reserve ? " (B or Under 21)" : friendly ? " (friendly)" : "",
@@ -195,11 +201,107 @@ static void injury_line(Match *m, int side, uint32_t before, uint32_t after, int
             before > after ? before - after : 0);
 }
 
+/* One line per computer call (the picker check): who called, the minute, the substitutes left before and after, the
+ * unused bench before the call, and how many came on. "none on" is a call that brought nobody on. */
+static void call_line(Match *m, int side, uint32_t from, uint32_t before, uint32_t after, int bench, int clock)
+{
+    fprintf(stderr, "recomp: subs call: %s v %s, side %d (%s), minute %d (clock %d), from %#x, left %u -> %u, "
+                    "unused bench %d, made %u%s\n",
+            side_name(m, 0), side_name(m, 1), side, side_name(m, side), clock / 11, clock, from, before, after,
+            bench, before > after ? before - after : 0, before == 0 ? " (none left)" : before == after ? " (none on)" : "");
+}
+
 /* MATCH_MAN::make_substitutions 0x6e1090, thiscall (flag), ret 4: the computer's substitutions (2.1 of the note). */
 void o_006e1090(void);
+static uint32_t call_this(uint32_t fn, uint32_t self, int n, const uint32_t *args);   /* defined below */
+
+/* The stoppage calls of CM3_MATCH_ENGINE::handle_stoppage 0x6c54a0: `call 0x6e1090` at 0x6c5854 (side 0) and 0x6c59f9
+ * (side 1), so the return addresses are 0x6c5859 and 0x6c59fe. */
+#define STOPPAGE_FROM_0 0x006c5859u
+#define STOPPAGE_FROM_1 0x006c59feu
+
+/* The computer's use of its substitutions under modern_substitutions (balance of 2026-12-02, research note section
+ * "Computer balance"). With 3 opportunities the computer brings on one player in 75% of its opportunities, so a side
+ * allowed 5 mostly stops at 3, where the human can bring on two or three at once.
+ *
+ * Follow-up: after a stoppage call that brought someone on, while the side has more substitutes left than
+ * opportunities left, make_substitutions runs again at the same clock, at most FOLLOW_UPS times. The same clock is the
+ * same stoppage, so it uses no new opportunity (subs_opp_note), and the game's own picker still decides whether anyone
+ * comes on: a follow-up that brings nobody on ends it. The nested call goes through this wrap, which counts it.
+ *
+ * Last opportunity: when that stoppage used the side's last opportunity at minute LAST_MINUTE or later, one more call at
+ * the same clock gives each unused bench player LAST_BONUS in the picker's score (the scorer wrap below), so the picker
+ * fills the places it weighs from the bench; it still chooses who fits which place. The picker's own lead for a player
+ * already on the pitch is about 7000 to 12000; a player far out of position scores about -143000, so the bonus does not
+ * put a bench goalkeeper in an outfield place (checked by last_call). */
+#define FOLLOW_UPS 2
+#define LAST_MINUTE 70
+#define LAST_BONUS 30000
+static int bonus_now;               /* LAST_BONUS during the last-opportunity call, else 0 */
+static uint32_t bonus_rows;         /* the side's match rows (MATCH_MAN +0x23) of that call */
+static int following;               /* 1 inside a follow-up: no follow-up of a follow-up */
+
+/* The goalkeeper rating of the player of a match row: the row's staff (+0x69, as bench_record.c reads it), its player
+ * data (staff +0x61, as the picker pushes it at 0x6e247c) and the rating at +0x0f. */
+static int keeper_of(uint32_t rows, int r)
+{
+    uint32_t staff = rd32(g_mem, rows + (uint32_t)r * ROW_BYTES + 0x69);
+    uint32_t data = rt_readable(staff) ? rd32(g_mem, staff + 0x61) : 0;
+    return rt_readable(data) ? (int)rd8(g_mem, data + 0x0f) : 0;
+}
+
+/* The last-opportunity call. With RECOMP_MODERN_SUBS_LOG, one line "subs last:" with who came on and who went off, by
+ * the rows' +0x19 (0xff unused, 0xfc off, as make_substitutions sets it at 0x6e15d5): a goalkeeper (rating 15 or more)
+ * who comes on while no goalkeeper goes off has been put in an outfield place. */
+static void last_call(Match *m, int side, uint32_t man, const uint32_t *args)
+{
+    uint32_t rows = rd32(g_mem, man + MAN_ROWS);
+    if (!rt_readable(rows)) return;
+    uint8_t state[26];
+    for (int r = 0; r < 26; r++) state[r] = (uint8_t)rd8(g_mem, rows + (uint32_t)r * ROW_BYTES + 0x19);
+    bonus_rows = rows;
+    bonus_now = LAST_BONUS;
+    call_this(0x006e1090u, man, 1, args);
+    bonus_now = 0;
+    if (!rt_subs_logging() || rt_unwinding) return;
+    int on = 0, off = 0, keepers_on = 0, keepers_off = 0;
+    for (int r = 0; r < 26; r++) {
+        uint32_t now = rd8(g_mem, rows + (uint32_t)r * ROW_BYTES + 0x19);
+        if (state[r] == 0xff && now != 0xff) {
+            on++;
+            keepers_on += keeper_of(rows, r) >= 15;
+        } else if (state[r] != 0xfc && now == 0xfc) {
+            off++;
+            keepers_off += keeper_of(rows, r) >= 15;
+        }
+    }
+    fprintf(stderr, "recomp: subs last: %s v %s, side %d (%s), minute %d, on %d (goalkeepers %d), off %d "
+                    "(goalkeepers %d)%s\n",
+            side_name(m, 0), side_name(m, 1), side, side_name(m, side), clock_of(m->engine) / 11, on, keepers_on, off,
+            keepers_off, keepers_on > keepers_off ? " (goalkeeper in an outfield place)" : "");
+}
+
+static void follow_up(Match *m, int side, uint32_t man, uint32_t flag)
+{
+    uint32_t args[1] = {flag};
+    following = 1;
+    for (int k = 0; k < FOLLOW_UPS && !rt_unwinding; k++) {
+        uint32_t left = rd8(g_mem, man + MAN_LEFT);
+        int opportunities = subs_opp_left(&m->side[side]);
+        if (!left || opportunities < 0 || (int)left <= opportunities) break;
+        call_this(0x006e1090u, man, 1, args);
+        if (rd8(g_mem, man + MAN_LEFT) >= left) break;   /* the picker brought nobody on */
+    }
+    if (!rt_unwinding && rd8(g_mem, man + MAN_LEFT) && subs_opp_left(&m->side[side]) == 0 &&
+        clock_of(m->engine) >= LAST_MINUTE * 11)
+        last_call(m, side, man, args);
+    following = 0;
+}
+
 RT_WRAP(006e1090, make_substitutions_count)
 {
     uint32_t man = cpu.ecx, from = rd32(g_mem, cpu.esp);   /* at entry, [esp] is the return address */
+    uint32_t flag = rt_arg(0);
     int side;
     Match *m = match_of_man(man, &side);
     uint32_t before = m ? rd8(g_mem, man + MAN_LEFT) : 0;
@@ -210,11 +312,38 @@ RT_WRAP(006e1090, make_substitutions_count)
         allowed = subs_opp_allowed(&m->side[side], brk, clock_of(m->engine));
         unused = unused_bench(man);
     }
+    /* Every computer call of a followed match (RECOMP_MODERN_SUBS_LOG): the bench and the clock before the call; the
+     * call may bring on nobody. */
+    int call_log = m && !injury && rt_subs_logging();
+    int bench_before = call_log ? unused_bench(man) : 0;
+    int clock_before = call_log ? clock_of(m->engine) : 0;
     o_006e1090();
     if (m && !rt_unwinding) {
         note(m, side, before, "computer");
         if (injury) injury_line(m, side, before, rd8(g_mem, man + MAN_LEFT), brk, allowed, unused);
+        if (call_log) call_line(m, side, from, before, rd8(g_mem, man + MAN_LEFT), bench_before, clock_before);
+        /* The follow-up in the same stoppage (follow_up above): only for a stoppage call that brought someone on. */
+        if (m->modern && !following && (from == STOPPAGE_FROM_0 || from == STOPPAGE_FROM_1) &&
+            rd8(g_mem, man + MAN_LEFT) < before)
+            follow_up(m, side, man, flag);
     }
+}
+
+/* The picker's scorer match_man_score_player_for_role 0x6e2f20 (cdecl, 15 arguments; the picker
+ * match_man_assign_players_to_positions 0x6e2000 calls it at 0x6e2406 and 0x6e2482). During the last-opportunity call
+ * (last_call) an unused bench player of the side gets LAST_BONUS: argument 0 is the candidate's staff, found as the
+ * staff (+0x69) of a bench row (11 or later) whose +0x19 is 0xff, as make_substitutions tests it at 0x6e11f4..0x6e123d.
+ * Outside that call the scorer runs unchanged. */
+void o_006e2f20(void);
+RT_WRAP(006e2f20, score_bench_bonus)
+{
+    int bonus = bonus_now, row = -1;
+    uint32_t player = bonus ? rt_arg(0) : 0;
+    if (bonus && bonus_rows)
+        for (int r = 11; r < 26 && row < 0; r++)
+            if (rd32(g_mem, bonus_rows + (uint32_t)r * ROW_BYTES + 0x69) == player) row = r;
+    o_006e2f20();
+    if (row >= 11 && rd8(g_mem, bonus_rows + (uint32_t)row * ROW_BYTES + 0x19) == 0xff) cpu.eax += (uint32_t)bonus;
 }
 
 /* Tactics_Screen::apply_changes 0x8a80d0, thiscall (), ret 0: the human's queued substitutions on return to the
@@ -252,7 +381,7 @@ void rt_subs_opp_extra_time(uint32_t engine)
     for (int side = 0; side < 2; side++) {
         uint32_t man = man_of(engine, side);
         int left = rd8(g_mem, man + MAN_LEFT), unused = unused_bench(man);
-        int more = subs_opp_extra_sub(left, unused);
+        int more = m->modern ? subs_opp_extra_sub(left, unused) : left;
         if (more != left) wr8(g_mem, man + MAN_LEFT, (uint32_t)more);
         subs_opp_extra_time(&m->side[side]);
         if (rt_subs_logging()) {
