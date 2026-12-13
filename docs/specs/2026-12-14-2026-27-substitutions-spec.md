@@ -14,8 +14,8 @@ Two rule options for a new game, on the Rules tab under Match engine:
 The two options are independent: opportunities also work in a game of 2026/27, which has the counts already.
 
 Where the code is:
-- The counts of a new fixture: `subs_choose` (`win/subs_choice.c`, no game memory) and the four setters, the friendly hook and the MLS hook of `win/season_kind_subs.c`. A stage takes the row of its parent competition (`stage_parent`).
-- The opportunities: the count in `win/subs_opportunity.c` (no game memory), the live match in `win/match_subs.c`, the readers of the substitutions left in `tools/recomp/subs_opportunity.py`, the line on the tactics screen in `win/columns.c`.
+- The counts of a new fixture: `rule_counts` in `win/season_kind_subs.c`, called by the four setters, the friendly hook and the MLS hook, with the lookup `season_subs_rule` (`win/season_subs_rule.c`, no game memory). A stage takes the row of its parent competition (`stage_parent`).
+- The opportunities: the count in `win/subs_opportunity.c` (no game memory), the live match in `win/match_subs.c`, the readers of the substitutions left in `tools/recomp/subs_opportunity.py`, the line on the tactics screen in `win/columns.c`. The computer's last-opportunity bonus is added in the scorer wrap of `win/teamsel.c`; for that one call the picker 0x6e2000 runs its recompiled code (`native_hold_picker`, `win/native_check.c`), so its calls of the scorer reach the wrap. The script wait `minute:N` (`win/waits.c`) lets a test open the tactics screen at a minute of the match.
 - A match in progress is never saved (the match screen is a flagged screen, and both save paths refuse while one is open: 0x7616d8..0x7616e0, 0x762714..0x76274d), so the opportunities live in host memory for the life of the match engine and need no save part.
 
 ## User stories
@@ -41,10 +41,10 @@ Where the code is:
 
 ## Testing
 Seams:
-1. CTests without a game: `rules` (the two rows), `subs_choice` (every source of a count), `subs_opportunity` (the limit, the breaks, one stoppage, extra time), `substitutions` (the setters with the 2026/27 rows).
+1. CTests without a game: `rules` (the two rows), `subs_opportunity` (the limit, the breaks, one stoppage, extra time), `substitutions` (the setters with the 2026/27 rows, the stages, friendlies with the option on and off).
 2. The same-save set with both options off against a build without them.
-3. A computer season: `tests/smoke/modern_subs_run.py` (England 2001/02, 45 days, two runs of one save give the same opportunity lines; with forced substitutions no side over its limit).
-4. By hand in widescreen: `tests/smoke/subs_opportunity_run.py` (Arsenal v W.B.A.: three opportunities at minutes 25, 45 and 70, one change at half-time that uses none, the tactics line reads 3, 2, 1, 0).
+3. A computer season: `tests/smoke/modern_subs_run.py` (England 2001/02, 14 days, two runs of one new game save the same game and give the same opportunity lines; every fixture has the counts of its row or of the rule options; with forced substitutions no side over its limit). Longer: `--days 170 --quit-ms 2400000 --expect world_cup=15/15 --expect eng_prm=9/5`, and `--all --expect spa_first=12/5 --expect bra_reg_rio=12/12 --expect usa_mls=9/5`.
+4. By hand in widescreen: `tests/smoke/subs_opportunity_run.py` on `prematch15o.sav` (Arsenal v W.B.A.: opportunities at minutes 20, 35 and 60, one change at half-time that uses none, a drag at minute 75 refused, the tactics line reads 3, 2, 1, 0).
 
 ## Out of scope
 - The 8 used in senior A friendlies, and 11 by agreement.

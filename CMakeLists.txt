@@ -1370,6 +1370,11 @@ if(EXISTS "${CM0102_EXE}")
         "${CMAKE_BINARY_DIR}/seasons/club_records.tsv" ${REAL_PLAYERS_FILES})
     target_sources(cm0102_recomp PRIVATE "${CMAKE_BINARY_DIR}/seasons/comp_classes.c")
     add_dependencies(cm0102_recomp seasons_rules)
+    # The 2026/27 counts of each competition class, for tests/smoke/modern_subs_run.py (rule option modern_substitutions).
+    add_executable(subs2026_list tools/seasons/subs2026_list.c src/recomp_rt/win/season_subs_rule.c
+        src/recomp_rt/win/season_rules.c src/recomp_rt/host/posix.c "${CMAKE_BINARY_DIR}/seasons/comp_classes.c"
+        src/recomp_rt/win/season_tie_rules.c src/recomp_rt/win/season_tie_table.c)
+    target_include_directories(subs2026_list PRIVATE src/recomp_rt/win)
     # The season change (0.6.0 slice 16): the committed wraps of start_new_season match the class table.
     add_test(NAME season_starts COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tools/seasons/make_start_wraps.py"
         --exe "${CM0102_EXE}" --classes "${CMAKE_BINARY_DIR}/seasons/comp_classes.c" --check)

@@ -145,6 +145,8 @@ The code and the measurements of each step are in `src/recomp_rt/win/turbo.c`.
 
 `RECOMP_BENCH_ROWS_LOG=1` prints each read of an extension row after a match (`recomp: bench rows: ...`). `RECOMP_BENCH_RECORD_LOG`, `RECOMP_BENCH_ENGINE_LOG`, `RECOMP_BENCH_SELECTION_LOG` and `RECOMP_BENCH_PICK_LOG` print the bench code's steps. `RECOMP_BENCH_RECORD_CHECK=1` compares each record row that the original writes with the C form of it. `RECOMP_RANDOM_TRACE=<file>` writes each call of the random function 0x90cfc0 (caller, n, result) to `<file>.<process id>`. These only print or write files.
 
+`RECOMP_MODERN_SUBS_LOG=1` prints the counts that each new fixture gets (`recomp: modern subs: ...`) and each substitution opportunity of a match (`recomp: subs opportunity: ...`). `RECOMP_SUBS_CALL_FOLLOW=1` follows every match for that log with `substitution_opportunities` off, without changing it. These only print.
+
 `RECOMP_BENCH_CAPACITY_TEST`, `RECOMP_BENCH_ENGINE15_TEST`, `RECOMP_BENCH_RECORD_TEST`, `RECOMP_SUBSTITUTIONS_TEST`, `RECOMP_BENCH_SCREEN_TEST`, `RECOMP_BENCH_SELECTION_TEST`, `RECOMP_BENCH_ENGINE15_WORLD` and `RECOMP_BENCH_SELECTION_PLAY` run the self tests of the bench of 15 (the CTests above, `bench_screen_run.py`, `bench_engine15_run.py`, `bench_selection_play_run.py`) and end the program.
 
 ### Build switches
@@ -339,6 +341,16 @@ The pass rule is every step ok. `tests/smoke/bench_subs_run.py --mode widescreen
 Two checks play a watched match in real time, so they run by hand and stay out of the gate. They load `prematch15s.sav` (`fixtures.py make-prematch --set bench_size=15 --set substitutes_used=15`) and run in widescreen only:
 - `tests/smoke/bench_subs_drag_run.py`: the tactics screen brings on at most 9 a visit and a 10th in the next visit, and the fog of war shows the other side's extension rows.
 - `tests/smoke/bench_events_run.py`: with `RECOMP_TEST_EVENTS_OUT=1`, goals, cards and injuries of players in extension rows show in Match Overview, Latest Scores, Player Ratings and the match report. A seed can play another match from run to run, so the check passes when some seed shows such an event.
+
+## 2026/27 substitutions
+
+The rule option `modern_substitutions` gives each competition the bench and substitutes used of its 2026 row of the rules table, and turns the bench of 15 on. A friendly keeps `bench_size` and `substitutes_used`. The rule option `substitution_opportunities` gives a side that may bring on more than 3 the limit of 3 substitution opportunities, and one more in extra time (`src/recomp_rt/win/match_subs.c`, `docs/specs/2026-12-14-2026-27-substitutions-spec.md`). Off, a game is the original's.
+
+The CTests are `subs_opportunity` (the count: the limit, the breaks, one stoppage, extra time), `rules` and `substitutions` (the 2026/27 rows and the stages). They run on each change.
+
+`tests/smoke/modern_subs_run.py BUILD GAME OUT` plays 14 days of a new game with both rule options on, twice. Every new fixture must have the counts of its row or of the rule options, no side may go over its limit, and both runs must save the same game. It runs at each change of these files and before a release; the spec lists its longer runs (`--days 170`, `--all`).
+
+`tests/smoke/subs_opportunity_run.py` plays a watched match by hand: it loads `prematch15o.sav` (`fixtures.py make-prematch --set bench_size=15 --set substitutes_used=15 --set substitution_opportunities=on`) in widescreen, brings on players in three opportunities and at half-time, and checks that the fourth drag is refused and that the tactics screen reads 3, 2, 1, 0. The script wait `minute:N` opens each visit at a minute of the match.
 
 ## Screen sweeps and smoke screenshots
 
