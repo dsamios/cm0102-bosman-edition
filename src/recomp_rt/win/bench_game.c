@@ -1,6 +1,7 @@
 /* The bench of 15 of a game (rule option bench_size, rules_list.h; docs/specs/2026-12-13-bench-15-spec.md).
  *
- * A game whose bench_size is above 9 runs with the expanded layouts of bench_layout.h: the match engine keeps 28 rows a
+ * A game whose bench_size is above 9, or with modern_substitutions on (some 2026/27 rows of the rules table name 12 or
+ * 15), runs with the expanded layouts of bench_layout.h: the match engine keeps 28 rows a
  * side (bench_engine.py), the tactics screen 26 players (bench_storage.py) and the selection store 26 slots
  * (bench_selections.py), and a fixture names up to 15 substitutes (season_kind_subs.c). Every other game runs with the
  * original's layouts, and its play and saves are those of a build without this code.
@@ -56,10 +57,12 @@ void bench_test_layout(void)
 void bench_game_start(void)
 {
     if (test_layout) return;
-    int on = rule_value(RULE_BENCH_SIZE) > SEASON_SUBS_MAX;
+    int on = rule_value(RULE_BENCH_SIZE) > SEASON_SUBS_MAX || rule_on(RULE_MODERN_SUBSTITUTIONS);
     if (on == rt_bench_engine_on) return;
     set_layout(on, on, on, on ? BENCH_EXPANDED_PLAYERS - 11 : SEASON_SUBS_MAX);
-    if (on) fprintf(stderr, "recomp: bench of 15 on for this game (bench_size %d)\n", rule_value(RULE_BENCH_SIZE));
+    if (on)
+        fprintf(stderr, "recomp: bench of 15 on for this game (bench_size %d, modern_substitutions %d)\n",
+                rule_value(RULE_BENCH_SIZE), rule_on(RULE_MODERN_SUBSTITUTIONS));
 }
 
 void bench_game_end(void)

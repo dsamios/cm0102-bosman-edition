@@ -683,6 +683,10 @@ uint32_t rt_mls_round_flags(uint32_t flags);   /* season_mls.c */
  * (the MLS regular season, a friendly; tools/recomp/bench_friendly.py, season_mls.c). */
 void rt_fixture_subs(uint32_t comp, uint32_t fixture);
 void rt_friendly_fixture_subs(uint32_t friendly, uint32_t fixture);
+int rt_subs_friendly_record(uint32_t rec);      /* Friendly::is_friendly_competition 0x5c6710 */
+int rt_subs_logging(void);                      /* RECOMP_MODERN_SUBS_LOG */
+const char *rt_subs_club_name(uint32_t club);   /* the club's name for a log line, or "-" */
+void rt_subs_note_stage(uint32_t stage, uint32_t parent);   /* the parent of a stage (substitutions_test.c) */
 uint32_t rt_club_world_step(uint32_t original);
 uint32_t rt_oceania_step(uint32_t original);
 uint32_t rt_club_world_month(uint32_t original);
