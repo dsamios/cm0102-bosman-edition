@@ -50,5 +50,7 @@
     X(KEEPERS,              62, 4, "goalkeeper_fix",          "off|on", 1, "Handling and reflexes less linked") \
     X(BENCH_SIZE,           63, 4, "bench_size",              "off|2|3|4|5|6|7|8|9|10|11|12|13|14|15", 2, "Players on the bench") \
     X(SUBSTITUTES_USED,     64, 4, "substitutes_used",        "off|2|3|4|5|6|7|8|9|10|11|12|13|14|15", 2, "Substitutes used") \
+    X(MODERN_SUBSTITUTIONS, 65, 4, "modern_substitutions",    "off|on", 1, "2026/27 substitute counts") \
+    X(SUBSTITUTION_OPPORTUNITIES, 66, 4, "substitution_opportunities", "off|on", 1, "Substitution opportunities") \
     X(INFLATION,            70, 5, "inflation",               "off|on", 1, "Inflation") \
     X(FIRST_SEASON_TICKETS, 71, 5, "first_season_tickets",    "off|on", 1, "First-season ticket money")

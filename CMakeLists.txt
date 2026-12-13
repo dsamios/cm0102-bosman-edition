@@ -272,6 +272,10 @@ if(NOT WIN32)
         src/recomp_rt/win/fitness_keepers.c)
     target_include_directories(match_rules_test PRIVATE src/recomp_rt/win src/recomp_rt include)
     add_test(NAME match_rules COMMAND match_rules_test)
+    # Substitution opportunities (rule option substitution_opportunities): the limit, the breaks, one stoppage, extra time.
+    add_executable(subs_opportunity_test tests/match_rules/test_subs_opportunity.c src/recomp_rt/win/subs_opportunity.c)
+    target_include_directories(subs_opportunity_test PRIVATE src/recomp_rt/win)
+    add_test(NAME subs_opportunity COMMAND subs_opportunity_test)
     # A club in season up to its last match after its nation's end (issue 225, original-faults group close_season).
     add_executable(close_season_test tests/rules/test_close_season.c src/recomp_rt/win/close_season_rule.c)
     target_include_directories(close_season_test PRIVATE src/recomp_rt/win)

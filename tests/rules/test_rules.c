@@ -65,7 +65,7 @@ static void head(uint8_t *d, uint32_t version, uint32_t length)
 static void ids(void)
 {
     int seen[RULE_IDS] = {0};
-    CHECK(rule_row_count == 42);
+    CHECK(rule_row_count == 44);
     for (int i = 0; i < rule_row_count; i++) {
         const RuleRow *r = &rule_rows[i];
         CHECK(r->id > 0 && r->id < RULE_IDS && !seen[r->id]);
@@ -90,10 +90,11 @@ static void ids(void)
           RULE_REGEN_FRESH_SKILLS == 43);
     CHECK(RULE_JOBS_ABROAD == 50 && RULE_POTENTIAL_GROWS == 51 && RULE_MANAGE_ANY_TEAM == 52 &&
           RULE_CREATIVITY_MARKING == 60 && RULE_FITNESS == 61 && RULE_KEEPERS == 62 && RULE_BENCH_SIZE == 63 &&
-          RULE_SUBSTITUTES_USED == 64 && RULE_INFLATION == 70 &&
+          RULE_SUBSTITUTES_USED == 64 && RULE_MODERN_SUBSTITUTIONS == 65 && RULE_SUBSTITUTION_OPPORTUNITIES == 66 &&
+          RULE_INFLATION == 70 &&
           RULE_FIRST_SEASON_TICKETS == 71);
     CHECK(!seen[24]);                           /* reserved */
-    CHECK(!strcmp(rule_rows[41].key, "first_season_tickets") && rule_rows[41].heading == rule_rows[40].heading);
+    CHECK(!strcmp(rule_rows[43].key, "first_season_tickets") && rule_rows[43].heading == rule_rows[42].heading);
     CHECK(!strcmp(rule_rows[12].key, "scout_role_offers") && rule_rows[12].heading == 0);
 }
 
@@ -114,6 +115,12 @@ static void new_games(void)
     CHECK(options_set(OPT_RULE_BENCH_SIZE, "16") == 0 && options_set(OPT_RULE_SUBSTITUTES_USED, "1") == 0);
     CHECK(rule_data_value(RULE_BENCH_SIZE) == 15 && rule_data_value(RULE_SUBSTITUTES_USED) == 5);
     CHECK(options_set(OPT_RULE_BENCH_SIZE, "off") == 1 && options_set(OPT_RULE_SUBSTITUTES_USED, "off") == 1);
+    /* The 2026/27 substitutions: two switches. */
+    CHECK(options_set(OPT_RULE_MODERN_SUBSTITUTIONS, "on") == 1 &&
+          options_set(OPT_RULE_SUBSTITUTION_OPPORTUNITIES, "on") == 1);
+    CHECK(rule_data_value(RULE_MODERN_SUBSTITUTIONS) == 1 && rule_data_value(RULE_SUBSTITUTION_OPPORTUNITIES) == 1);
+    CHECK(options_set(OPT_RULE_MODERN_SUBSTITUTIONS, "off") == 1 &&
+          options_set(OPT_RULE_SUBSTITUTION_OPPORTUNITIES, "off") == 1);
     season_code = 0;
     CHECK(rule_data_value(RULE_MORE_LOANS) == 0);
     season_code = 1;
