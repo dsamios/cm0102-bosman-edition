@@ -687,6 +687,17 @@ int rt_subs_friendly_record(uint32_t rec);      /* Friendly::is_friendly_competi
 int rt_subs_logging(void);                      /* RECOMP_MODERN_SUBS_LOG */
 const char *rt_subs_club_name(uint32_t club);   /* the club's name for a log line, or "-" */
 void rt_subs_note_stage(uint32_t stage, uint32_t parent);   /* the parent of a stage (substitutions_test.c) */
+/* match_subs.c: the substitution opportunities of the rule option substitution_opportunities in the live match. The
+ * start from init_match (season_match_grid.c), the readers of the substitutions left, extra time and the box on return
+ * to the match (tools/recomp/subs_opportunity.py), the line on the tactics screen (columns.c) and the clock of the
+ * live match (the script wait minute:N, waits.c). */
+void rt_subs_opp_match_start(uint32_t engine);
+uint32_t rt_subs_opp_left(uint32_t man, uint32_t subs_left);
+void rt_subs_opp_extra_time(uint32_t engine);
+void rt_subs_opp_return_text(uint32_t screen, uint32_t text);
+void rt_subs_opp_tactics_line(uint32_t screen);
+int rt_subs_live_clock(int *clock);
+int rt_subs_score_bonus(void (*score)(void));   /* the scorer wrap 0x6e2f20 (teamsel.c): the last-opportunity bonus */
 uint32_t rt_club_world_step(uint32_t original);
 uint32_t rt_oceania_step(uint32_t original);
 uint32_t rt_club_world_month(uint32_t original);

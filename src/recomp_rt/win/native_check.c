@@ -556,3 +556,25 @@ void native_hold_bench(int on)
     if (n) fprintf(stderr, "recomp: native: %d functions of %#x..%#x run %s (bench of 15 %s)\n", n, BENCH_LO, BENCH_HI,
                    on ? "recompiled" : "native again", on ? "on" : "off");
 }
+
+/* Substitution opportunities (match_subs.c): during the computer's last-opportunity call the scorer
+ * match_man_score_player_for_role 0x6e2f20 adds a bonus in its wrap (teamsel.c). The native picker
+ * match_man_assign_players_to_positions 0x6e2000 calls the native scorer directly (native_set.h, wrapped 2), so for that
+ * one call the picker runs its recompiled code, whose calls go through the wrap. 1 holds it, 0 gives back its state. */
+#define PICKER 0x006e2000u
+void native_hold_picker(int on)
+{
+    static int held;                    /* 1: the picker's native_ok was 1 and the hold set it to 0 */
+    for (uint32_t i = 0; i < NI_COUNT; i++) {
+        if (native_addr[i] != PICKER) continue;
+        if (on && native_ok[i]) {
+            held = 1;
+            native_ok[i] = native_direct[i] = 0;
+        } else if (!on && held) {
+            held = 0;
+            native_ok[i] = 1;
+            native_direct[i] = (uint8_t)(native_wrapped[i] != 1);
+        }
+        return;
+    }
+}

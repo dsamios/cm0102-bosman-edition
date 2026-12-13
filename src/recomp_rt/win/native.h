@@ -101,6 +101,7 @@ extern uint8_t native_ok[NI_COUNT];           /* 1: the native function exists a
 extern uint8_t native_direct[NI_COUNT];       /* 1: c_ calls the native function directly (ok, and column 5 not 1) */
 uint32_t native_index_of(uint32_t addr);       /* NI_COUNT when not in the set */
 void native_hold_bench(int on);   /* native_check.c: 1 runs the match engine and team selection recompiled (bench of 15) */
+void native_hold_picker(int on);  /* native_check.c: 1 runs the picker 0x6e2000 recompiled (substitution opportunities) */
 
 #define NATIVE_U32 uint32_t
 #define NATIVE_F64 double

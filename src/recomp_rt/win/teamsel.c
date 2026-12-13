@@ -197,6 +197,8 @@ static void original(void)
 
 RT_WRAP(006e2f20, score_player_for_role)
 {
+    /* Substitution opportunities: the computer's last-opportunity call (match_subs.c) adds its bench bonus. */
+    if (rt_subs_score_bonus(original)) return;
     if (mode < 0) mode_read();
     if (mode == 2 && quick_match && !inside && turbo_instant_result()) {
         cheap_score();
