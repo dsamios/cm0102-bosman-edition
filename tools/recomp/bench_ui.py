@@ -1,4 +1,4 @@
-"""Bench of 15: the screens that draw and pick the bench (bench_layout.h, docs/specs/2026-12-14-bench-15-spec.md).
+"""Bench of 15: the screens that draw and pick the bench (bench_layout.h, docs/specs/2026-12-13-bench-15-spec.md).
 
 With every layout off each expression below is the original constant, so the screens are the original ones.
 Every function named here was read in the original (cm0102.exe 3.9.68) at the addresses given.

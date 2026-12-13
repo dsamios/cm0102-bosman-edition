@@ -1,4 +1,4 @@
-/* The bench of 15 of a game (rule option bench_size, rules_list.h; docs/specs/2026-12-14-bench-15-spec.md).
+/* The bench of 15 of a game (rule option bench_size, rules_list.h; docs/specs/2026-12-13-bench-15-spec.md).
  *
  * A game whose bench_size is above 9 runs with the expanded layouts of bench_layout.h: the match engine keeps 28 rows a
  * side (bench_engine.py), the tactics screen 26 players (bench_storage.py) and the selection store 26 slots

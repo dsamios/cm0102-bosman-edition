@@ -1,4 +1,4 @@
-/* The match record with more than 9 named substitutes (bench of 15, docs/specs/2026-12-14-bench-15-spec.md,
+/* The match record with more than 9 named substitutes (bench of 15, docs/specs/2026-12-13-bench-15-spec.md,
  * "Match record"). The record of Match_Stats keeps its 0xd7a bytes and the file match_stats_matches.tmp keeps
  * its format: two team blocks of 0x625 bytes at +0x11f and +0x744, each a 0x71-byte header and 20 rows of
  * 0x49 bytes (0x453be0, 0x453c30 `push 0x14` at 0x453c3d). fill_match_record 0x729ff0 shows 20 of the 26 engine

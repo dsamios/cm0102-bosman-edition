@@ -1,5 +1,5 @@
 """The rule options bench_size and substitutes_used in friendlies and in the MLS regular season (season_kind_subs.c,
-docs/specs/2026-12-14-bench-15-spec.md).
+docs/specs/2026-12-13-bench-15-spec.md).
 
 A competition's fixture gets its named substitutes and substitutes used from the competition's
 set_fixture_substitutes (vtable +0x7c: Comp 0x48f2d0, AusNsl 0x4124e0, FraCup 0x5bb100, GreCup 0x5ea3d0), and

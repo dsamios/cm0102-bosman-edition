@@ -324,7 +324,7 @@ Every game keeps the club records history and the fixtures of the last 50 season
 
 ## Bench of 15
 
-The rule options `bench_size` and `substitutes_used` (Rules tab) let a side name up to 15 substitutes and bring on up to 15. Off, a game is the original's. A game with `bench_size` above 9 runs with the three expanded layouts of `src/recomp_rt/bench_layout.h` (`win/bench_game.c`). A match record keeps 20 rows a side, so the named players past them go to extension rows (rows 20 to 25), and every reader of a played match walks them (`docs/specs/2026-12-14-bench-15-spec.md`).
+The rule options `bench_size` and `substitutes_used` (Rules tab) let a side name up to 15 substitutes and bring on up to 15. Off, a game is the original's. A game with `bench_size` above 9 runs with the three expanded layouts of `src/recomp_rt/bench_layout.h` (`win/bench_game.c`). A match record keeps 20 rows a side, so the named players past them go to extension rows (rows 20 to 25), and every reader of a played match walks them (`docs/specs/2026-12-13-bench-15-spec.md`).
 
 The CTests are `bench_storage`, `bench_engine15`, `bench_record` and `substitutions` (the counts that each fixture setter and the friendly hook write for every pair of values). They run on each change.
 

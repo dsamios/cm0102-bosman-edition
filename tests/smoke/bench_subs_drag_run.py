@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""More than 9 substitutions in a watched match (docs/specs/2026-12-14-bench-15-spec.md).
+"""More than 9 substitutions in a watched match (docs/specs/2026-12-13-bench-15-spec.md).
 
 Usage: python3 tests/smoke/bench_subs_drag_run.py <cm0102_recomp> <game folder> <out folder> --dir <fixtures folder>
 

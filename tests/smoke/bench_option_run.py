@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The bench of 15 through the rule option bench_size (docs/specs/2026-12-14-bench-15-spec.md).
+"""The bench of 15 through the rule option bench_size (docs/specs/2026-12-13-bench-15-spec.md).
 
 Usage: python3 tests/smoke/bench_option_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--option line]
        [--save <file.sav>] [--quit-ms n] [--check-friendlies]

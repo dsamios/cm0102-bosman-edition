@@ -2,7 +2,7 @@
 
 What stops a match from using more than 9 substitutions with a bench of 15, and which readers of a played match
 must change for it. Read in the clean 3.9.68 cm0102.exe. The rule option `substitutes_used` is built on these
-findings (docs/specs/2026-12-14-bench-15-spec.md).
+findings (docs/specs/2026-12-13-bench-15-spec.md).
 
 ## Where the 9 comes from
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drag and drop with the bench of 15 onto rows 20..25 of the tactics screen (docs/specs/2026-12-14-bench-15-spec.md).
+"""Drag and drop with the bench of 15 onto rows 20..25 of the tactics screen (docs/specs/2026-12-13-bench-15-spec.md).
 
 Usage: python3 tests/smoke/bench_drag_run.py <cm0102_recomp> <game folder> <out folder> [--dir <fixtures folder>]
 

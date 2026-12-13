@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutes used (docs/specs/2026-12-14-bench-15-spec.md, docs/research/2026-11-27-more-than-9-substitutions.md).
+"""Up to 15 substitutes used (docs/specs/2026-12-13-bench-15-spec.md, docs/research/2026-11-27-more-than-9-substitutions.md).
 
 Usage: python3 tests/smoke/bench_subs_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
        [--quit-ms n] [--mode classic|widescreen]

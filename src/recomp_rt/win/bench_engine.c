@@ -1,4 +1,4 @@
-/* The match engine with a bench over 9 (bench of 15, docs/specs/2026-12-14-bench-15-spec.md and
+/* The match engine with a bench over 9 (bench of 15, docs/specs/2026-12-13-bench-15-spec.md and
  * docs/research/2026-11-26-bench-15-over-9-design.md). The constants and replaced instructions are in
  * tools/recomp/bench_engine.py; this file holds the helpers they call and two wraps. Every one of them gives
  * the original address, value or call while rt_bench_engine_loop_rows() is 20 (a bench of 9 or fewer, and
