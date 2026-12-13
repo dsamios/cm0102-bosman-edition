@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Up to 15 substitutions (docs/research/2026-11-27-subs-15-plan.md, Phases 2 to 5 and 8).
+"""Up to 15 substitutes used (docs/specs/2026-12-14-bench-15-spec.md, docs/research/2026-11-27-more-than-9-substitutions.md).
 
 Usage: python3 tests/smoke/bench_subs_run.py <cm0102_recomp> <game folder> <out folder> [--days n] [--force n]
        [--quit-ms n] [--mode classic|widescreen]
@@ -10,23 +10,23 @@ The test switch RECOMP_TEST_SUBS_FORCE=n (default 5, src/recomp_rt/win/bench_eng
 n unused substitutes at each call of make_substitutions 0x6e1090, for every club. RECOMP_BENCH_ROWS_LOG prints, for each
 match record with more than 9 named substitutes, the rows of the players who came on (bench_record.c; 20 and above
 are extension rows). It passes when:
-- the program says the bench of 15 is on (main.c);
+- the program says the bench of 15 is on (win/bench_game.c);
 - some match has 12 or more substitutes who came on in a side, and the fixture allows more than 9 (+0x4d bits 4..7);
 - some player who came on is in an extension row (row 20 or more);
 - no message box of the game shows (stderr), and the days are played to the end (the same-save steps save the game);
 - both games save the same game (repeatable);
-- the readers after a match take players who came on from extension rows (Phase 3, RECOMP_BENCH_ROWS_LOG lines of
+- the readers after a match take players who came on from extension rows (RECOMP_BENCH_ROWS_LOG lines of
   bench_record.c): PlayerStats::record_match counts an appearance as substitute and the rating of some, and the
   appearance clauses count them as played. The cards (+0x2c yellow, +0x2d red) that record_match counts and the
   lines of the discipline reader (the ruling body's booking slot) are counted and printed, not required: a sent-off
-  substitute keeps a row of 20 (Phase 5), and a friendly passes only some offences to the ruling body (in 14 days
+  substitute keeps a row of 20, and a friendly passes only some offences to the ruling body (in 14 days
   none in rows 20.. has a card; --days 40 reaches league matches where booked ones do);
-- more readers after a match take players who came on from extension rows (Phase 4): the club records, the board
+- more readers after a match take players who came on from extension rows: the club records, the board
   and the competition totals (all reached by friendlies); no reader takes an unused substitute (came on 255) from
   one. The month ratings, the team of the week, the fog of war (game option), the national teams, fines and scouts
-  are counted and printed, not required (friendlies do not reach them). Phase 8: the competition stats
+  are counted and printed, not required (friendlies do not reach them). The competition stats
   (Comp_Stats::record_match_result 0x49f570) and the reaction news (0x6b79a0) are required too (14 days reach both);
-- the events of players in extension rows are logged at the fill (Phase 5: code, side, slot, row, staff), and some
+- the events of players in extension rows are logged at the fill (code, side, slot, row, staff), and some
   exist. The event readers (the name helper, Match Overview, Latest Scores) and the commentary's slot map log the
   names they take from rows 20.. and the slots they map to another row; the days play without these screens, so
   they are counted, not required, but a name whose side, row and staff no logged event has, or a slot mapped to
@@ -72,7 +72,7 @@ REQUIRED = ('club records', 'board', 'competition totals', 'competition stats', 
 
 
 def more_readers(text):
-    """{reader: lines} of the Phase 4 readers, and the lines that took a substitute who did not come on."""
+    """{reader: lines} of the readers after a match, and the lines that took a substitute who did not come on."""
     lines = MORE.findall(text)
     counts = {}
     for name, *_ in lines:
@@ -100,7 +100,7 @@ def kind(code):
 
 
 def event_readers(text):
-    """Phase 5: (events of players in extension rows, {site: names read from a row 20..}, names whose row and staff no
+    """The event log: (events of players in extension rows, {site: names read from a row 20..}, names whose row and staff no
     event logged, {site: commentary slots mapped to another row}, mapped to a row of another player, logged events in
     extension rows)."""
     events = {(int(side), int(row), int(staff)) for _c, side, _slot, row, staff in EVENT.findall(text)}

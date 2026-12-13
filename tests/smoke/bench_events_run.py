@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Events of players in extension rows on the match screens (docs/research/2026-11-27-subs-15-plan.md, Phase 5). Manual.
+"""Events of players in extension rows on the match screens (docs/research/2026-11-27-more-than-9-substitutions.md). Manual.
 
 Usage: python3 tests/smoke/bench_events_run.py <cm0102_recomp> <game folder> <out folder> --dir <fixtures folder>
        [seed ...]
 
-Each seed (default 5 and 16) loads prematch15s.sav (as tests/smoke/bench_subs_drag_run.py: Arsenal v W.B.A., 18.8.01, 15
+Each seed (default 5 and 6) loads prematch15s.sav (as tests/smoke/bench_subs_drag_run.py: Arsenal v W.B.A., 18.8.01, 15
 named and 15 allowed), names 15 substitutes and watches the match at the fastest speed in widescreen, with
 RECOMP_TEST_SUBS_FORCE=5 (the computer brings on up to 5 unused substitutes at each call of make_substitutions, W.B.A.
 bring on 15) and RECOMP_TEST_EVENTS_OUT=1 (src/recomp_rt/win/bench_engine.c: with more than 9 who came on, those with
@@ -21,7 +21,8 @@ It passes when every seed passes those and some seed has a logged event in a row
 Not in bench_checks.sh: the match plays in real time, so a seed's events can differ between runs (2026-11-28: seed 5
 gave a goal of Balis from row 20 with slots 17..20 mapped to rows 20, 17, 18, 19 twice; seed 16 a red card of
 Sigurdsson in row 20; seed 1 once two goals in row 20, once an injury pause of Arsenal's that the steps do not
-answer). Look at the dumps in <out folder>/seed<n>/shots.
+answer; 2026-12-13, with the prematch15s.sav of fixtures.py make-prematch: seed 5 a goal in row 22 that Match Overview
+names, seeds 6 and 7 full time with no event in rows 20.., seeds 8 and 16 an injury pause). Look at the dumps in <out folder>/seed<n>/shots.
 """
 import collections
 import concurrent.futures
@@ -70,7 +71,7 @@ def tabs(tag, t=1500):
 def steps():
     to_match = [t.replace("4000 click 45 210", "4000 click 45 165") for t in drag.TO_MATCH]
     to_match[to_match.index(smoke_run.SPEED_CLICKS["very-fast"])] = smoke_run.SPEED_CLICKS["fastest"]
-    start = smoke_run.without_intro_click(smoke_run.load_steps(fixtures)) + drag.TO_MATCH_DAY + drag.NAME_15 + to_match
+    start = smoke_run.without_intro_click(smoke_run.load_steps(fixtures)) + subs.MATCH_DAY + drag.NAME_15 + to_match
     half, t1 = tabs("ht")
     full, t2 = tabs("ft")
     return (start + ["1500 click 705 573", "wait label:Resume 4000", "1000 click 45 120", "wait label:Re-start 600000"]
@@ -125,7 +126,7 @@ def main(argv):
     folder = argv[i + 1]
     rest = argv[1:i] + argv[i + 2:]
     program, game, out = (os.path.abspath(a) for a in rest[:3])
-    seeds = rest[3:] or ["5", "16"]
+    seeds = rest[3:] or ["5", "6"]
     if not os.path.exists(os.path.join(folder, subs.SAVE)):
         print(f"FAIL: no saved test game {os.path.join(folder, subs.SAVE)} (see tests/smoke/bench_subs_drag_run.py)")
         return 1

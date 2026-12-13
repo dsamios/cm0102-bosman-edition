@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Drag and drop with the bench of 15 (docs/research/2026-11-26-bench-15-progress.md, open item "drag and drop onto
-rows 20..25 on screen").
+"""Drag and drop with the bench of 15 onto rows 20..25 of the tactics screen (docs/specs/2026-12-14-bench-15-spec.md).
 
 Usage: python3 tests/smoke/bench_drag_run.py <cm0102_recomp> <game folder> <out folder> [--dir <fixtures folder>]
 
@@ -97,7 +96,7 @@ TO_MATCH = [
     "wait match",
     "1000 click 45 254",                    # Commentary Speed
     "wait popup",
-    "1000 click 120 255 | 192 344",         # Very Fast
+    smoke_run.SPEED_CLICKS["very-fast"],    # Very Fast (Faster and Fastest above it)
     "wait label:Kick Off",
     "1000 click 45 120",                    # Kick Off Match
     "4000 click 45 210",                    # Arsenal Tactics

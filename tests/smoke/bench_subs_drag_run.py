@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""More than 9 substitutions in a watched match (docs/research/2026-11-27-subs-15-plan.md, Phase 7).
+"""More than 9 substitutions in a watched match (docs/specs/2026-12-14-bench-15-spec.md).
 
 Usage: python3 tests/smoke/bench_subs_drag_run.py <cm0102_recomp> <game folder> <out folder> --dir <fixtures folder>
 
@@ -9,7 +9,7 @@ prematch15s.sav: Arsenal on the morning of Arsenal v W.B.A., 18.8.01, a fixture 
 opened 4 s after kick off. RECOMP_BENCH_ROWS_LOG prints the rows of the watched match's live record at each fill (the
 record with the most lines) and the readers after the match.
 - drag (no switch): the first visit drags bench rows 26, 25, .. 17 (substitutes 15 to 6) onto rows 2..11. The tactics
-  screen queues at most 9 a visit (Phase 2: the drag test 0x89cdf5..0x89ce09 also needs fewer than 9 queued), so
+  screen queues at most 9 a visit (the drag test 0x89cdf5..0x89ce09 also needs fewer than 9 queued, bench_engine.py), so
   the 10th drag does nothing. Ok, then each substitution box (0x591b70) Yes. The second visit drags row 17 onto row
   11 again: now allowed, the fixture allows 15. Passes when Arsenal's side (side 0) has 9 who came on and no more
   until the second visit, then 10, one of them in an extension row, and the match reaches full time.
@@ -40,6 +40,15 @@ import fixtures  # noqa: E402
 import smoke_run  # noqa: E402
 
 SAVE = "prematch15s.sav"
+# prematch15s.sav is saved on 16.8.01 on return from holiday: about 70 news items, then on 18.8.01 the squad numbers
+# screen (Noble has no number) and the box of the players away on international duty, whose Ok is where the Proceed
+# to the match? No of bench_drag_run.TO_MATCH_DAY is.
+MATCH_DAY = ["wait continue 3000", "300 press space"] * 90 + [
+    "wait screen:0x475520",
+    "1500 click 592 154",                   # Auto
+    "3000 click 705 573",                   # Submit
+    "5000 click 705 573",                   # Submit new squad number changes? Yes
+] + drag.TO_MATCH_DAY[-3:]
 FIRST = [(26 - i, 2 + i) for i in range(10)]   # (bench row, row of the player who goes off): 26->2 .. 17->11
 SECOND = [(17, 11)]
 SIDE = re.compile(r"recomp: bench rows: record ([0-9a-f]{8}) fixture word [0-9a-f]{4} side (\d): (\d+) came on, "
@@ -77,7 +86,7 @@ SECOND_VISIT = "second tactics visit"
 def steps(leg):
     to_match = [t.replace("4000 click 45 210", "4000 click 45 165") for t in drag.TO_MATCH]
     to_match[to_match.index(smoke_run.SPEED_CLICKS["very-fast"])] = smoke_run.SPEED_CLICKS["fastest"]
-    start = smoke_run.without_intro_click(smoke_run.load_steps(fixtures)) + drag.TO_MATCH_DAY + drag.NAME_15 + to_match
+    start = smoke_run.without_intro_click(smoke_run.load_steps(fixtures)) + MATCH_DAY + drag.NAME_15 + to_match
     if leg == "fog":
         return start + ["1500 click 705 573", "wait label:Resume 4000", "1000 click 45 120"] + END
     return (start + drags(FIRST, "a") + confirm("a", 10) + [
@@ -120,8 +129,11 @@ def play(program, game, folder, run, script, seed="1", switches=None, timeout=12
 
 
 def play_leg(program, game, folder, out, leg):
+    # fog: seed 5. Seeds 1 to 4, 6 and 7 injure a player of Arsenal's, whose tactics the game then opens (paused) and
+    # the steps cannot answer (2026-12-13).
     switches = {"RECOMP_TEST_SUBS_FORCE": "5"} if leg == "fog" else {}
-    return play(program, game, folder, os.path.join(out, leg), steps(leg), switches=switches)
+    return play(program, game, folder, os.path.join(out, leg), steps(leg), seed="5" if leg == "fog" else "1",
+                switches=switches)
 
 
 def verdict(leg, code, err):

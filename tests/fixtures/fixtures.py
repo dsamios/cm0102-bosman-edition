@@ -205,7 +205,7 @@ LEAGUE_STEPS = [
     "500 click 45 165",                     # a click on holiday asks: Return from holiday?
     "wait screen:0x591b70",
     "1000 click 705 572",                   # Yes
-    "wait news",
+    "wait continue",                        # the news, or the club's squad screen (0x454900) when the game opens it
     "2000 click 45 342",                    # Game Options
     "4000 click 140 334",                   # Save Game: the suggested name "Arsenal <date>.sav"
     "5000 click 705 572",                   # Ok
