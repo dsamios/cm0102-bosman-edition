@@ -27,17 +27,26 @@
  * the name (0.6.1 item 10), and reads it before the load 0x82a9c0 runs. Neither touches the game's memory. The
  * proof: docs/research/2026-10-17-season-save-part.md. */
 #include "win.h"
+#include "season_orphan_fixtures.h"
 #include "season.h"
+#include "season_cup_forms_game.h"
 #include "tier_a.h"
 #include "season_names.h"
 #include "season_change.h"
 #include "season_calendar.h"
+#include "season_calendar_move.h"
 #include "caps_wide.h"
 #include "season_dates.h"
 #include "season_intl.h"
 #include "season_divisions.h"
 #include "season_load_check.h"
 #include "options.h"
+#include "rules.h"
+#include "real_players.h"
+#include "player_log.h"
+#include "save_part.h"
+#include "season_shape.h"
+#include "editor_parts.h"
 #include "../host.h"
 
 #include <fcntl.h>
@@ -50,6 +59,7 @@ static int rules_now;                          /* changing rules of the game tha
 static int new_year = SEASON_FIRST_YEAR;        /* the season of the next new game */
 static int new_rules = -1;                      /* -1: the option changing_rules */
 static int game_on;                             /* 1 from a made or loaded game to free_game_data */
+static int game_seen;                           /* 1 from the first made or loaded game of this run (update_notice.c) */
 
 #define GAME_DATE 0xae2c90u        /* the game date: s16 day of the year, s16 year, u32 leap year */
 #define DATE_SET 0x0054a130u       /* Date::set, thiscall (day 1 to 31, month 0 to 11, year, weekday or -1) */
@@ -62,8 +72,6 @@ static int game_on;                             /* 1 from a made or loaded game 
 #define ROW_SIZE 0x10cu
 #define ROW_NAME 8u
 #define NAME_SIZE 260u
-#define MAX_PARTS 999u             /* zopen 0x9326e0 refuses a new part when the count is 999: 0x932a3e
-                                      cmp edi, 0x3e7 and jl to the add (bytes 81 ff e7 03 00 00 7c 26) */
 /* The largest part that a reader takes. Version 1 has 16 bytes; version 2 adds the news texts (8 KB a season
  * at most, season_change.c) and the changed names. Up to 0.6.1 the limit was 1 MB, about 0.9 MB for 99 seasons.
  * 0.6.2 (slice 1) has no year limit, so the limit is 64 MB, more than 8 KB of news in each of 7000 seasons. It
@@ -125,6 +133,7 @@ uint32_t rt_season_text_format(uint32_t original)
 
 int season_start_year(void) { return (int)rt_season_year; }
 int season_game_on(void) { return game_on; }
+int season_game_seen(void) { return game_seen; }
 int season_changing_rules(void) { return rules_now; }
 /* Slice 26: the changing rules of the next new game, as create_game sets them (below). */
 int season_next_rules(void)
@@ -177,47 +186,46 @@ static int part_needed(void)
     return rt_season_year != SEASON_FIRST_YEAR || rules_now || season_change_part_size() != 0;
 }
 
+static int add_part(const char *host);
+/* The parts of the runtime in a save, each only when it is needed: the season part, the rule options part (rules.c),
+ * the part of the real new players (real_players.c), the player log (player_log.c) and the cup ages; then, in every
+ * save from 0.8.4 and also with the season code off, the schema mark and the edited part of Bosman Editor
+ * (editor_parts.c). They come last, so a container near its 999 parts (save_part.c) gives its last rows to the parts
+ * that the game needs to load, as before 0.8.4.
+ * 0 on success, 1 when the season part could not be added, 2 when the rule options part could not, 3 when the part
+ * of the real new players could not, 4 when the player log could not, 5 when the cup ages could not (0.8.3), 6 when the
+ * schema mark could not (0.8.4), 7 when the edited part could not. */
+static int add_parts(const char *host)
+{
+    if (season_code_on()) {
+        if (part_needed() && add_part(host)) return 1;
+        if (rules_part_needed() && rules_write(host)) return 2;
+        if (real_players_part_needed() && real_players_write(host)) return 3;
+        if (player_log_needed() && player_log_write(host)) return 4;
+        if (season_cup_ages_needed() && season_cup_ages_write(host)) return 5;     /* 0.8.3 */
+    }
+    int mark = editor_parts_write(host);
+    return mark == 2 ? 7 : mark ? 6 : 0;
+}
+
+/* Results 6 and 7 of add_parts: the save is whole and loads. Without the schema mark Bosman Editor reads it as a save
+ * with no known schema version (the log says so). Without the edited part the game would no longer show that the save
+ * is edited, so the player gets a box: the save of an edited game is then the one place where the mark is lost. */
+static void marks_failed(const char *path, int failed)
+{
+    if (failed == 6) {
+        fprintf(stderr, "cm0102_recomp: the schema mark could not be added to the save %s.\n", path);
+        return;
+    }
+    fprintf(stderr, "cm0102_recomp: the edited part of Bosman Editor could not be added to the save %s.\n", path);
+    season_box("Save Game", "The game is saved, but the mark that Bosman Editor changed this game could not be "
+               "written into it.");
+    if (!rt_unwinding) cpu.eax = 1;             /* the box went through rt_callback */
+}
+
 static int read_at(int fd, int64_t at, void *buf, uint32_t n)
 {
     return host_seek(fd, at, SEEK_SET) == at && host_read(fd, buf, n) == (long)n;
-}
-
-static int write_at(int fd, int64_t at, const void *buf, uint32_t n)
-{
-    return host_seek(fd, at, SEEK_SET) == at && host_write(fd, buf, n) == (long)n;
-}
-
-/* The byte run code of zwrite 0x932e10 (the same as tools/save/savfile.py encode). */
-static uint32_t encode(const uint8_t *in, uint32_t n, uint8_t *out)
-{
-    uint32_t o = 0;
-    for (uint32_t i = 0; i < n;) {
-        uint32_t j = i + 1;
-        while (j < n && in[j] == in[i] && j - i < 0x7f) j++;
-        uint32_t count = j - i;
-        if (count < 2 && in[i] < 0x81) {
-            out[o++] = in[i];
-        } else {
-            out[o++] = (uint8_t)(count + 0x80);
-            out[o++] = in[i];
-        }
-        i = j;
-    }
-    return o;
-}
-
-/* The decoder of zread 0x932c30: n bytes out of at most room stored bytes. 0 when the bytes end early. */
-static int decode(const uint8_t *in, uint32_t room, uint8_t *out, uint32_t n)
-{
-    uint32_t o = 0, i = 0;
-    while (o < n && i < room) {
-        uint8_t b = in[i++];
-        if (b < 0x81) { out[o++] = b; continue; }
-        if (i >= room) return 0;
-        for (uint32_t k = 0; k < (uint32_t)(b - 0x80) && o < n; k++) out[o++] = in[i];
-        i++;
-    }
-    return o == n;
 }
 
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
@@ -226,27 +234,10 @@ static uint32_t get32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v
 /* Adds the part to the save file at host path. 0 on success. */
 static int add_part(const char *host)
 {
-    int fd = host_open(host, O_RDWR, 0);
-    if (fd < 0) return 1;
-    int bad = 1;
-    uint8_t head[12], row[ROW_SIZE];
-    if (!read_at(fd, 0, head, 12)) goto done;
-    uint32_t version = get32(head), count = get32(head + 8);
-    if (version < 1 || version > 4 || count > HEADER_ROWS) goto done;
-    uint32_t at = count;                        /* the row of the part: a new row, or the row it has */
-    for (uint32_t k = 0; k < count; k++) {
-        if (!read_at(fd, 12 + (int64_t)k * ROW_SIZE, row, ROW_SIZE)) goto done;
-        if (!strncmp((const char *)row + ROW_NAME, PART_NAME, NAME_SIZE)) { at = k; break; }
-    }
-    if (at == count && count >= MAX_PARTS) goto done;
     uint32_t extra = season_change_part_size(), size = PART_SIZE + extra;
-    if (extra > PART_MAX - PART_SIZE) goto done;
-    uint8_t *data = malloc(size), *stored = malloc(2 * (size_t)size);
-    if (!data || !stored) {
-        free(data);
-        free(stored);
-        goto done;
-    }
+    if (extra > PART_MAX - PART_SIZE) return 1;
+    uint8_t *data = malloc(size);
+    if (!data) return 1;
     put32(data, (uint32_t)season_change_part_form());
     put32(data + 4, size);
     put32(data + 8, rt_season_year);
@@ -255,33 +246,10 @@ static int add_part(const char *host)
     /* Test switch (tests/seasons/save_crash_run.py): the program stops here, as 0.6.0 did on Linux when the
      * write went past the block (glibc free(), 0.6.1 item 10). */
     if (getenv("RECOMP_TEST_PART_CRASH")) abort();
-    uint32_t n = size;
-    if (version == 2 || version == 4) n = encode(data, size, stored);
-    else memcpy(stored, data, size);
+    int bad = save_part_add(host, PART_NAME, data, size);
     free(data);
-    int64_t end = host_seek(fd, 0, SEEK_END);
-    /* The row holds an unsigned 32-bit offset: the part must end below 4 GB, as the parts of the game (files.c). */
-    if (end < 12 + (int64_t)HEADER_ROWS * ROW_SIZE || end + n > 0xfffffffe) goto done;
-    /* The bytes first, then the row, then the count: a write that stops half way leaves the old file whole.
-     * A part that is there already gets the new bytes at the end, and its row points to them. */
-    int wrote = write_at(fd, end, stored, n);
-    free(stored);
-    if (!wrote) goto done;
-    memset(row, 0, sizeof row);
-    put32(row, (uint32_t)end);
-    put32(row + 4, size);
-    memcpy(row + ROW_NAME, PART_NAME, sizeof PART_NAME);
-    if (!write_at(fd, 12 + (int64_t)at * ROW_SIZE, row, ROW_SIZE)) goto done;
-    if (at == count) {
-        put32(head + 8, count + 1);
-        if (!write_at(fd, 8, head + 8, 4)) goto done;
-    }
-    bad = 0;
-done:
-    host_close(fd);
     return bad;
 }
-
 
 /* Reads the part of the save file at host path into year and rules. 1 when the file has the part, 0 when it
  * has none (or the file is no container: the original's load then reports that itself), -1 when the part is
@@ -289,52 +257,28 @@ done:
  * the news texts of version 2 go to season_change.c (a load); a damaged news field makes the part damaged. */
 static int read_part(const char *host, int *year, int *rules, int news)
 {
-    int fd = host_open(host, O_RDONLY, 0);
-    if (fd < 0) return 0;
-    int result = 0;
-    uint8_t head[12], row[ROW_SIZE], *stored = NULL, *data = NULL;
-    if (!read_at(fd, 0, head, 12)) goto done;
-    uint32_t version = get32(head), count = get32(head + 8);
-    if (version < 1 || version > 4 || count > HEADER_ROWS) goto done;
-    for (uint32_t k = 0; k < count; k++) {
-        if (!read_at(fd, 12 + (int64_t)k * ROW_SIZE, row, ROW_SIZE)) goto done;
-        if (strncmp((const char *)row + ROW_NAME, PART_NAME, NAME_SIZE)) continue;
-        result = -1;
-        uint32_t offset = get32(row), size = get32(row + 4);
-        if (size < 16 || size > PART_MAX) break;
-        int64_t end = host_seek(fd, 0, SEEK_END);
-        if (end <= (int64_t)offset) break;
-        uint32_t room = end - offset < 2 * (int64_t)PART_MAX ? (uint32_t)(end - offset) : 2 * PART_MAX;
-        stored = malloc(room);
-        data = malloc(size);
-        if (!stored || !data || !read_at(fd, offset, stored, room)) break;
-        if (version == 2 || version == 4) {
-            if (!decode(stored, room, data, size)) break;
-        } else {
-            if (room < size) break;
-            memcpy(data, stored, size);
-        }
-        uint32_t form = get32(data), length = get32(data + 4);
-        if (form < 1 || length < 16 || length > size) break;
-        uint32_t y = get32(data + 8), r = get32(data + 12);
-        if (y > SEASON_YEAR_MAX || !season_year_ok((int)y) || r > 1) break;   /* the first test: no u32 to int wrap */
-        /* Version 2 and every later version hold whole news fields after +16 (see the top). A load that
-         * cannot read them is refused: the changed names in them are needed to load the game's data
-         * (season_change_rename). */
-        if (news && form >= PART_VERSION_NEWS &&
-            (length < PART_SIZE + 12 || !season_change_part_read(data + PART_SIZE, length - PART_SIZE, form))) {
-            season_change_reset();
-            break;
-        }
-        *year = (int)y;
-        *rules = (int)r;
-        result = 1;
-        break;
+    uint8_t *data = NULL;
+    uint32_t size = 0;
+    int result = save_part_read(host, PART_NAME, PART_SIZE, PART_MAX, &data, &size);
+    if (result != 1) return result;
+    result = -1;
+    uint32_t form = get32(data), length = get32(data + 4);
+    if (form < 1 || length < PART_SIZE || length > size) goto done;
+    uint32_t y = get32(data + 8), r = get32(data + 12);
+    if (y > SEASON_YEAR_MAX || !season_year_ok((int)y) || r > 1) goto done;   /* the first test: no u32 to int wrap */
+    /* Version 2 and every later version hold whole news fields after +16 (see the top). A load that
+     * cannot read them is refused: the changed names in them are needed to load the game's data
+     * (season_change_rename). */
+    if (news && form >= PART_VERSION_NEWS &&
+        (length < PART_SIZE + 12 || !season_change_part_read(data + PART_SIZE, length - PART_SIZE, form))) {
+        season_change_reset();
+        goto done;
     }
+    *year = (int)y;
+    *rules = (int)r;
+    result = 1;
 done:
-    free(stored);
     free(data);
-    host_close(fd);
     return result;
 }
 
@@ -348,8 +292,9 @@ int season_of_save(const char *host, int *year)
 
 void o_0082e430(void);
 
-/* 1 while the original's save 0x82e430 runs; part_added when the part is in its file (save_last_part). */
-static int saving, part_added;
+/* 1 while the original's save 0x82e430 runs; part_added when the part is in its file (save_last_part);
+ * last_marks_failed: 6 or 7 when only the schema mark or the edited part failed there (add_parts). */
+static int saving, part_added, last_marks_failed;
 
 void o_008395b0(void);
 
@@ -365,8 +310,11 @@ RT_WRAP(008395b0, save_last_part)
     char path[1024], host[2048];
     snprintf(path, sizeof path, "%.1023s", win_str(rt_arg(0)));
     o_008395b0();
-    if (rt_unwinding || !saving || !part_needed()) return;
-    if (win_existing_file(path, host, sizeof host) && !add_part(host)) part_added = 1;
+    if (rt_unwinding || !saving) return;
+    if (!win_existing_file(path, host, sizeof host)) return;
+    int failed = add_parts(host);
+    if (failed == 6 || failed == 7) last_marks_failed = failed;    /* the other parts are in: no second add */
+    if (!failed || failed == 6 || failed == 7) part_added = 1;
 }
 
 /* A save above 4 GB fails (files.c, win_save_begin): the box says so, the result is that of a failed save. */
@@ -388,22 +336,71 @@ static int save_too_big(void)
 RT_WRAP(0082e430, save_game)
 {
     win_save_begin();
-    if (!season_code_on()) {
-        o_0082e430();
-        save_too_big();
-        return;
-    }
     char path[1024];
     snprintf(path, sizeof path, "%.1023s", win_str(rt_arg(0)));
-    saving = 1, part_added = 0;
+    if (!season_code_on()) {                    /* only the schema mark and the edited part (add_parts) */
+        saving = 1, part_added = 0, last_marks_failed = 0;
+        o_0082e430();
+        saving = 0;
+        if (save_too_big() || rt_unwinding || cpu.eax != 1) return;
+        if (part_added) {
+            if (last_marks_failed) marks_failed(path, last_marks_failed);
+            return;
+        }
+        char host[2048];
+        int failed = win_existing_file(path, host, sizeof host) ? add_parts(host) : 6;
+        if (failed) marks_failed(path, failed);
+        return;
+    }
+    saving = 1, part_added = 0, last_marks_failed = 0;
     season_calendar_log_entry("save");
+    season_move_log_entries("save");
     o_0082e430();
     saving = 0;
     if (save_too_big() || rt_unwinding) return;
-    if (cpu.eax != 1 || !part_needed() || part_added) return;
-    /* The part is not in the file yet: a save that did not reach its last part, or an add that failed. */
+    if (cpu.eax == 1 && season_shape_on()) {    /* the format-row check: the notes go next to the save */
+        char shapes_host[2048];
+        if (win_existing_file(path, shapes_host, sizeof shapes_host)) season_shape_save(shapes_host);
+    }
+    if (cpu.eax != 1) return;
+    if (part_added) {
+        if (last_marks_failed) marks_failed(path, last_marks_failed);
+        return;
+    }
+    /* A part is not in the file yet: a save that did not reach its last part, or an add that failed. */
     char host[2048];
-    if (win_existing_file(path, host, sizeof host) && !add_part(host)) return;
+    int failed = win_existing_file(path, host, sizeof host) ? add_parts(host) : part_needed() ? 1 :
+                 rules_part_needed() ? 2 : real_players_part_needed() ? 3 : player_log_needed() ? 4 :
+                 season_cup_ages_needed() ? 5 : 6;
+    if (!failed) return;
+    if (failed == 6 || failed == 7) {           /* the save is whole without them (0.8.4) */
+        marks_failed(path, failed);
+        return;
+    }
+    if (failed == 5) {                          /* a tie-break only: the save is whole without it (0.8.3) */
+        fprintf(stderr, "cm0102_recomp: the cup ages could not be added to the save %s.\n", path);
+        return;
+    }
+    if (failed == 4) {                          /* only display data: the save is whole without it */
+        fprintf(stderr, "cm0102_recomp: the clean sheets and scout ratings could not be added to the save %s.\n", path);
+        season_box("Save Game", "The game is saved, but the clean sheets and scout ratings could not be written into it.");
+        if (!rt_unwinding) cpu.eax = 1;         /* the box went through rt_callback */
+        return;
+    }
+    if (failed == 3) {
+        fprintf(stderr, "cm0102_recomp: the real new players of this game could not be added to the save %s.\n", path);
+        season_box("Save Game", "The game could not write its list of real new players into the saved game. Do not "
+                   "use this save: players could join a second time. Save the game again, perhaps under another name.");
+        if (!rt_unwinding) cpu.eax = 0;
+        return;
+    }
+    if (failed == 2) {                          /* the season part, if one is needed, is in the file */
+        fprintf(stderr, "cm0102_recomp: the rule options of this game could not be added to the save %s.\n", path);
+        season_box("Save Game", "The game could not write its rule options into the saved game. Do not use this save: "
+                   "it would load with every rule option off. Save the game again, perhaps under another name.");
+        if (!rt_unwinding) cpu.eax = 0;
+        return;
+    }
     /* The file stays a whole save without the part, which would load as a 2001/02 game: the save fails. */
     fprintf(stderr, "cm0102_recomp: the season of this game (%u, changing rules %s) could not be added to the "
                     "save %s.\n", rt_season_year, rules_now ? "on" : "off", path);
@@ -453,7 +450,7 @@ static int lacks_key_comps(const char *host)
         if ((int64_t)offset + room > end) room = (uint32_t)(end - offset);
         if (!read_at(fd, offset, stored, room)) goto done;
         if (version == 2 || version == 4) {
-            if (!decode(stored, room, data, size)) goto done;
+            if (!save_part_decode(stored, room, data, size)) goto done;
         } else {
             if (room < size) goto done;
             memcpy(data, stored, size);
@@ -479,6 +476,35 @@ done:
     return missing > 0;
 }
 
+/* 1 when the load wrap below would refuse the save at this Windows path before the original runs: no season part and a
+ * lost key competition name, a damaged season part, a damaged rule options part, or (with full) news fields that a
+ * newer version made unreadable. A refused load returns 0 to 0x81c53a, and with no error screen set that ends in the
+ * exit at 0x81c67d, so the button Restore Last Saved Game (save_last.c) takes a save that this test passes.
+ *
+ * Without full the test only reads the file and changes no state (the build of Setup Game, which asks for each
+ * rebuild). The news fields can be read only by season_change_part_read, which sets the game's state (the news,
+ * renames, caps), so the test of them (full) runs at the click, where the load that follows sets the state again, and
+ * never while a game runs. It then puts the state back to that of a new game. */
+int season_save_refused(const char *winpath, int full)
+{
+    if (!season_code_on()) return 0;
+    char host[2048];
+    int year = SEASON_FIRST_YEAR, rules = 0, news = full && !game_on;
+    if (!win_existing_file(winpath, host, sizeof host)) return 0;
+    int part = read_part(host, &year, &rules, news);
+    if (news) {
+        season_change_reset();
+        caps_wide_reset();
+    }
+    if (part < 0 || (part == 0 && lacks_key_comps(host))) return 1;
+    RuleSet set;
+    int bad = rules_read(host, &set) < 0;       /* the third refusal of the load wrap */
+    free(set.tail);
+    return bad;
+}
+
+void schema_dump_loaded(void);         /* schema_dump.c */
+void editor_box_test(void);            /* waits.c */
 void o_0082a9c0(void);
 
 /* The load of a saved game, cdecl (path): nonzero when the game is loaded. The season comes from the save
@@ -488,10 +514,21 @@ RT_WRAP(0082a9c0, load_game)
     season_dates_forget();                      /* slice 11b: the data comes from the save */
     caps_wide_reset();                          /* 0.6.2 slice 12: the season part below gives the caps back */
     if (!season_code_on()) {
+        rules_reset();
+        real_players_reset();
+        player_log_reset();
+        season_cup_ages_reset();
+        char off_host[2048];
+        editor_parts_load(win_existing_file(win_str(rt_arg(0)), off_host, sizeof off_host) ? off_host : NULL);
         o_0082a9c0();
-        if (!rt_unwinding) {
-            if (cpu.eax) game_on = 1;
-            else rt_bench_reset_saved_game();
+        if (!rt_unwinding && cpu.eax) schema_dump_loaded();     /* RECOMP_SCHEMA_DUMP (test runs): ends here */
+        if (!rt_unwinding && cpu.eax) {
+            game_on = game_seen = 1;
+            rt_squad_twice_repair();            /* F322 (original_faults.c) */
+            editor_box_test();                  /* RECOMP_TEST_EDITOR_BOX (waits.c) */
+        } else {                                /* a failed or unwound load: no edited game */
+            editor_parts_reset();
+            if (!rt_unwinding) rt_bench_reset_saved_game();     /* a failed load: no bench parts of the save */
         }
         return;
     }
@@ -524,21 +561,72 @@ RT_WRAP(0082a9c0, load_game)
         if (!rt_unwinding) rt_ret_cdecl(0);
         return;
     }
+    RuleSet set;
+    if (found && rules_read(host, &set) < 0) {  /* as a damaged season part: the game is not loaded */
+        season_change_reset();
+        caps_wide_reset();
+        fprintf(stderr, "cm0102_recomp: the rule options of the save %s are damaged, so the game does not load it.\n",
+                path);
+        season_box("Load Game", "This saved game cannot be loaded. Its rule options are damaged, or it comes "
+                   "from a newer version of the Bosman Edition.");
+        if (!rt_unwinding) rt_ret_cdecl(0);
+        return;
+    }
+    RealClosed real = {0};
+    if (found && real_players_read(host, &real) < 0) {
+        rules_free(&set);
+        season_change_reset();
+        caps_wide_reset();
+        fprintf(stderr, "cm0102_recomp: the real new players of the save %s are damaged, so the game does not load it.\n",
+                path);
+        season_box("Load Game", "This saved game cannot be loaded. Its list of real new players is damaged, or it "
+                   "comes from a newer version of the Bosman Edition.");
+        if (!rt_unwinding) rt_ret_cdecl(0);
+        return;
+    }
     rt_season_year = (uint32_t)year;
     rules_now = rules;
+    if (found) rules_take(&set);
+    else rules_reset();
+    real_players_take(&real);
+    /* Only display data: a damaged part is left out and the game loads. */
+    if (!found) player_log_reset();
+    else if (player_log_read(host) < 0)
+        fprintf(stderr, "cm0102_recomp: the clean sheets and scout ratings of the save %s are damaged and left "
+                "out.\n", path);
+    /* 0.8.3: the ages of the Taça da Liga groups (season_cup_ages.c), a tie-break only: a damaged part is left out. */
+    if (!found) season_cup_ages_reset();
+    else if (season_cup_ages_read(host) < 0)
+        fprintf(stderr, "cm0102_recomp: the cup ages of the save %s are damaged and left out.\n", path);
     if (year != SEASON_FIRST_YEAR || rules)
         fprintf(stderr, "recomp: the save is a game of %d/%02d with changing rules %s\n", year, (year + 1) % 100,
                 rules ? "on" : "off");
+    editor_parts_load(found ? host : NULL);     /* 0.8.4: the edited part of Bosman Editor; it never refuses a load */
     o_0082a9c0();
-    if (rt_unwinding) return;
+    if (rt_unwinding) {
+        editor_parts_reset();                   /* the display report must not show an edited game that did not load */
+        return;
+    }
+    if (cpu.eax) schema_dump_loaded();          /* RECOMP_SCHEMA_DUMP (test runs): ends here */
     if (cpu.eax) {
-        game_on = 1;
+        game_on = game_seen = 1;
+        rt_squad_twice_repair();                /* F322 (original_faults.c) */
+        season_shape_load(found ? host : NULL);     /* the format-row check: the notes of the save, by slot */
         season_change_loaded();
+        season_orphan_fixtures_repair();            /* 0.8.5: issues 243 and 244 */
+        if (rt_unwinding) return;
         season_calendar_log_entry("load");
+        season_move_log_entries("load");
+        editor_box_test();                      /* RECOMP_TEST_EDITOR_BOX (waits.c) */
     } else {                                    /* a failed load: back to the values of a new game */
+        editor_parts_reset();
         rt_bench_reset_saved_game();
         rt_season_year = (uint32_t)new_year;
         rules_now = 0;
+        rules_reset();
+        real_players_reset();
+        player_log_reset();
+        season_cup_ages_reset();
         season_change_reset();
         caps_wide_reset();
     }
@@ -552,8 +640,14 @@ RT_WRAP(00828110, create_game)
 {
     rt_season_year = (uint32_t)new_year;
     rules_now = !season_code_on() ? 0 : new_rules < 0 ? options_bool(OPT_CHANGING_RULES) : new_rules;
+    if (season_code_on()) rules_new_game(rd32(g_mem, 0xae23a8u) != 0);    /* the nation table */
+    else rules_reset();
+    real_players_reset();
+    player_log_reset();
+    season_cup_ages_reset();
     season_change_reset();
     caps_wide_reset();
+    editor_parts_reset();                       /* a new game is not edited */
     season_dates_at_create();                   /* slice 11b: the dates of the loaded data fit this year */
     season_intl_at_create();                    /* slice 27: Australia in Asia from 2006/07 */
     season_change_creating(1);
@@ -561,8 +655,10 @@ RT_WRAP(00828110, create_game)
     o_00828110();
     season_change_creating(0);
     if (!rt_unwinding && cpu.eax) {
-        game_on = 1;
+        game_on = game_seen = 1;
         season_change_new_game();
+    } else if (!rt_unwinding) {
+        rules_reset();                          /* no game was made */
     }
 }
 
@@ -577,8 +673,13 @@ RT_WRAP(0082ff40, free_game)
     season_dates_forget();
     rt_season_year = (uint32_t)new_year;
     rules_now = 0;
+    rules_reset();
+    real_players_reset();
+    player_log_reset();
+    season_cup_ages_reset();
     season_change_reset();
     caps_wide_reset();
+    editor_parts_reset();
     o_0082ff40();
     rt_bench_reset_saved_game();
 }

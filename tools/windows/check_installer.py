@@ -13,9 +13,10 @@ Checks:
   5. The file name of the setup program holds the version.
   6. The setup program exists and is not empty.
   7. With --manifest (0.6.0 slice 12): the game folder that makensis packed (--game-dir) holds exactly the
-     files of the manifest, each with its size and SHA-256 (Seasons/rules.tsv, names.tsv and clubs.tsv
-     and the season zips among them), and the makensis log (-V4, --nsis-log) adds exactly those files under game, each with its size.
-     The installer packs the folder with File /r (packaging/windows/installer.nsi).
+     files of the manifest, each with its size and SHA-256 (Seasons/rules.tsv, names.tsv and clubs.tsv,
+     the schema file schema.json and the season zips among them), and the makensis log (-V4, --nsis-log) adds exactly those files under game, each with its size.
+     The installer packs the folder with File /r, and the season zips in a section of their own
+     (packaging/windows/installer.nsi).
 
 Exit code 0 when all checks pass, else 1."""
 import argparse
@@ -155,8 +156,12 @@ def nsis_game_files(log, game_dir):
         line = line.strip()
         m = re.match(r'^SetOutPath: "(.*)"$', line)
         if m:
-            in_game = m.group(1).replace("/", "\\").lower().endswith("\\game")
-            cur = ""
+            # $INSTDIR\game, or a folder in it such as $INSTDIR\game\Seasons (issue 266: the season zips
+            # are a section of their own).
+            path = m.group(1).replace("/", "\\")
+            low = path.lower()
+            in_game = low.endswith("\\game") or "\\game\\" in low
+            cur = path[low.index("\\game\\") + 6:].replace("\\", "/") if "\\game\\" in low else ""
             continue
         if not in_game:
             continue
@@ -239,11 +244,12 @@ def main():
 
     if args.manifest:
         want = parse_manifest(args.manifest)
-        tables = ("Seasons/rules.tsv", "Seasons/names.tsv", "Seasons/clubs.tsv")
+        tables = ("Seasons/rules.tsv", "Seasons/names.tsv", "Seasons/clubs.tsv", "schema.json")
         check(bool(want) and all(t in want for t in tables) and any(k.startswith("Seasons/") and k.endswith(".zip")
                                                                     for k in want),
               "manifest has %d files, the season tables and the season zips among them" % len(want),
-              "manifest %s lacks files, a season table (rules, names, clubs) or the season zips" % args.manifest)
+              "manifest %s lacks files, a season table (rules, names, clubs), schema.json or the season zips"
+              % args.manifest)
         have = folder_files(args.game_dir) if args.game_dir else {}
         bad = sorted(k for k in set(want) | set(have) if want.get(k) != have.get(k))
         check(bool(args.game_dir) and not bad, "the packed game folder matches the manifest",

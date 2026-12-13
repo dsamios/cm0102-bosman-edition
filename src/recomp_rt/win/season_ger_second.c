@@ -69,6 +69,7 @@
  * promotion status from the lowest placed club that has one, as an old save. RECOMP_TEST_GER_SECOND_OLD=<n> (tests):
  * the original until n German season changes are done, as a game of an older build. */
 #include "win.h"
+#include "season_english.h"
 #include "season.h"
 #include "season_clubs.h"
 #include "season_names.h"
@@ -144,7 +145,7 @@ static int rule_on(void)
     return !off && !old_left && season_game_changes();
 }
 
-static const char *name_of(uint32_t club) { return win_str(club + ST_CLUB_NAME); }
+static const char *name_of(uint32_t club) { return season_english_field(club, ST_CLUB_NAME); }
 
 static int german(uint32_t club) { return readable(club) && st_nation_is(club, KEY_GERMANY); }
 
@@ -311,7 +312,9 @@ static uint32_t south_stage(uint32_t reg)
     uint32_t stages = rd32(g_mem, reg + OBJ_STAGES);
     if (!readable(stages)) return 0;
     uint32_t st = rd32(g_mem, stages);
-    return readable(st) ? st : 0;
+    /* The 3. Liga's tie with the 2. Bundesliga (0.7.4 slice 8) is a Cup_Stage in the same slot (type 1 at +0x43,
+     * Cup_Stage::Cup_Stage 0x522e87), not a group of the division. */
+    return readable(st) && g_mem[st + 0x43] != 1 ? st : 0;
 }
 
 /* The census of the sides of this rule in the three divisions, for the log. */

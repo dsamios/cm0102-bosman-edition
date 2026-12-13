@@ -72,7 +72,8 @@ int substitutions_self_test(void)
     if (season_start_year() != 2001 || season_changing_rules() || !season_rules_count()) return 1;
     struct { const char *file; int used, bench; } modern[] = {
         {"european_cup", 5, 9}, {"gre_prm", 5, 9}, {"gre_second", 5, 9},
-        {"gre_cup", 5, 9}, {"wel_cup", 5, -1}, {"aus_nsl", 5, 7}, {"eng_auto_cup", 5, 7},
+        {"gre_cup", 5, 9}, {"wel_cup", 5, 7},   /* wel_cup: bench 7 of 2025/26, carried (tie_rules.tsv) */
+        {"aus_nsl", 5, 7}, {"eng_auto_cup", 5, 7},
         {"no_such_class", -1, -1}
     };
     options_set(OPT_SUBSTITUTIONS, "1");    /* the table's counts win over the manual counts */

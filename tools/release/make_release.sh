@@ -4,7 +4,7 @@
 # Usage:
 #   tools/release/make_release.sh --game <clean files> --data-3960 <folder> --data-3965 <folder>
 #       --sdl2-mac <folder> --sdl2-mingw <folder> --site-assets <folder> --season-dbs <folder> --own-dbs <folder>
-#       --run-set <folder> [--program <cm0102_recomp>] [--publish]
+#       --run-set <folder> [--program <cm0102_recomp>] [--pgo <file.profdata>] [--publish]
 #   tools/release/make_release.sh --check-set --run-set <folder>
 #
 #   --game         the clean files (tools/clean_files/make_clean_files.py). The script checks them
@@ -35,6 +35,9 @@
 #                  the run's commit (Q12). Then it runs online release test 1 (tests/online/release_mac_run.py: two
 #                  and four games through the real lobby and relay) and stops unless it passes. Not needed with
 #                  --stage-only.
+#   --pgo          a merged clang profile: the Mac build is profile-guided with -O2 (tools/mac/make_app.sh --pgo).
+#                  Windows (mingw-w64 gcc) and Linux (gcc in the container) cannot read a clang profile and build
+#                  as before.
 #   --program      the cm0102_recomp for online release test 1. Default build/cm0102_recomp of this checkout.
 #   --no-run-set   skip the run set check (run_set.py --verify) and the --run-set option. Online release test 1 still
 #                  runs. Only on a decision of Max to release without the full run set (0.7.2, 17 November 2026).
@@ -44,15 +47,31 @@
 #                  Mac, Windows and Linux builds). --sdl2-mac and --sdl2-mingw are then not needed. For tests.
 #   --publish      tag v<version>, push the tag and upload the release. Without it the script only builds
 #                  and checks, and prints what it would upload.
+#   --prerelease   a test release that no game offers (game updates spec Q665): the script writes no update files.
+#
+# Update files (game updates spec U1, Q657 to Q666): before any build the script checks that the game has the update
+# key (src/recomp_rt/win/update_key.h) and that the keychain item of Sparkle's generate_keys has the same public key.
+# A dry run then writes signed update files into build/release-<version>/update-preview. With --publish, once the
+# GitHub release is live, tools/release/write_update_files.sh writes site/update.json, update.json.sig and
+# appcast.xml, signs them with the keychain key and checks them with the game's own code. They are published with
+# the push of main, which runs the site workflow, so the update notice never points at a missing file.
+#
+# The Mac app holds Sparkle with the update key (tools/mac/add_sparkle.sh, game updates spec U3). The script stops at
+# once while MAC_UPDATE_TEST_KEY, MAC_UPDATE_TEST_URL or MAC_UPDATE_TEST_USER is set: those make a test build.
 #
 # The version is the one in CMakeLists.txt. CHANGELOG.md must hold a "## <version>" section, which
 # becomes the release notes. Versions below 1.0.0 go up as pre-releases.
 set -euo pipefail
 
+if [ -n "${MAC_UPDATE_TEST_KEY:-}${MAC_UPDATE_TEST_URL:-}${MAC_UPDATE_TEST_USER:-}" ]; then
+    echo "make_release.sh: MAC_UPDATE_TEST_KEY, MAC_UPDATE_TEST_URL or MAC_UPDATE_TEST_USER is set: that makes a test" \
+         "build of the Mac app (tools/mac/add_sparkle.sh). Unset them. Stopped." >&2
+    exit 2
+fi
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GH_REPO="maxevans60/cm0102-bosman-edition"
 GAME=""; DATA_3960=""; DATA_3965=""; SDL_MAC=""; SDL_MINGW=""; SITE=""; SEASON_DBS=""; OWN_DBS=""; RUN_SET=""; STAGE_ONLY=0
-PUBLISH=0; CHECK_SET=0; PROGRAM=""; NO_RUN_SET=0
+PUBLISH=0; CHECK_SET=0; PROGRAM=""; NO_RUN_SET=0; PGO=""; PRERELEASE=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --game) GAME="$2"; shift 2 ;;
@@ -65,10 +84,12 @@ while [ $# -gt 0 ]; do
         --own-dbs) OWN_DBS="$2"; shift 2 ;;
         --run-set) RUN_SET="$2"; shift 2 ;;
         --program) PROGRAM="$2"; shift 2 ;;
+        --pgo) PGO="$2"; shift 2 ;;
         --check-set) CHECK_SET=1; shift ;;
         --no-run-set) NO_RUN_SET=1; shift ;;
         --stage-only) STAGE_ONLY=1; shift ;;
         --publish) PUBLISH=1; shift ;;
+        --prerelease) PRERELEASE=1; shift ;;
         *) echo "make_release.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
@@ -96,6 +117,35 @@ NOTES="$(awk -v v="## $VERSION" 'index($0, v) == 1 { on = 1; next } /^## / && on
 [ -n "$NOTES" ] || { echo "make_release.sh: CHANGELOG.md has no section for $VERSION." >&2; exit 2; }
 if [ -n "$(git -C "$REPO" status --porcelain)" ]; then
     echo "make_release.sh: commit or remove every change and every new file first, so that the tag names the code that was built." >&2; exit 2
+fi
+
+# The update key (game updates spec Q658): the key built into the game must be the key that signs the update files,
+# so the check runs before the long builds. generate_keys -p only reads the keychain item: it never makes a key.
+UPDATE_KEY=""
+if [ "$STAGE_ONLY" = 0 ] && [ "$PRERELEASE" = 0 ]; then
+    cmake --build "$REPO/build" --target update_sig_tool >/dev/null
+    UPDATE_KEY="$("$REPO/build/update_sig_tool" key 2>/dev/null || true)"
+    if [ -z "$UPDATE_KEY" ]; then
+        if [ "$PUBLISH" = 1 ]; then
+            echo "make_release.sh: the game has no update key (src/recomp_rt/win/update_key.h, tools/release/set_update_key.sh)." >&2
+            exit 2
+        fi
+        echo "make_release.sh: WARNING: the game has no update key, so this dry run writes no update files." >&2
+    else
+        SPARKLE="$("$REPO/tools/release/get_sparkle.sh")"
+        UPDATE_ACCOUNT="$(sed -n 's/^#define UPDATE_KEY_ACCOUNT "\(.*\)"$/\1/p' "$REPO/src/recomp_rt/win/update_key.h")"
+        KEYCHAIN_KEY="$("$SPARKLE/bin/generate_keys" --account "$UPDATE_ACCOUNT" -p)" ||
+            { echo "make_release.sh: no update key in the keychain for the account $UPDATE_ACCOUNT." >&2; exit 2; }
+        if [ "$KEYCHAIN_KEY" != "$UPDATE_KEY" ]; then
+            echo "make_release.sh: the keychain update key $KEYCHAIN_KEY is not the game's key $UPDATE_KEY." >&2; exit 2
+        fi
+        echo "make_release.sh: update key $UPDATE_KEY (keychain item $UPDATE_ACCOUNT)"
+        # The update files in site/ must pass with this key now, or the write after the publish stops.
+        if [ -f "$REPO/site/update.json" ]; then
+            python3 -I "$REPO/tools/release/update_files.py" check --site "$REPO/site" --verify-tool "$REPO/build/update_sig_tool" ||
+                { echo "make_release.sh: site/update.json fails the check (above). After a key change, see write_update_files.sh --replace-unverified." >&2; exit 2; }
+        fi
+    fi
 fi
 
 # The release set (release tests from 0.7.1, Q12): every row passed with this release's seed and the checker finds no
@@ -148,6 +198,19 @@ python3 -I "$REPO/tools/seasons/make_rules.py" --out "$STAGE/Seasons/rules.tsv"
 python3 -I "$REPO/tools/seasons/make_names.py" --out "$STAGE/Seasons/names.tsv"
 python3 -I "$REPO/tools/seasons/make_clubs.py" --out "$STAGE/Seasons/clubs.tsv"
 python3 -I "$REPO/tools/seasons/make_club_records.py" --out "$STAGE/Seasons/club_records.tsv"
+# The list of real new players (0.8.0 slice 33, src/recomp_rt/win/real_players.c).
+python3 -I "$REPO/tools/real_players/check_list.py"
+for t in real_players real_player_clubs real_player_nations; do
+    cp "$REPO/docs/research/real-players-0.8.0/$t.tsv" "$STAGE/Seasons/$t.tsv"
+done
+# The schema file of Bosman Editor (GLOSSARY.md "Schema file", tools/schema/make_schema.c): in the game folder of all
+# three downloads. It must match the record tables of this checkout and keep the promises of its version.
+cmake --build "$REPO/build" --target make_schema >/dev/null
+"$REPO/build/make_schema" --check "$REPO/packaging/schema.json" ||
+    { echo "make_release.sh: packaging/schema.json differs from the record tables (target schema_update)." >&2; exit 1; }
+python3 -I "$REPO/tests/schema/version_check.py" "$REPO/packaging/schema.json" ||
+    { echo "make_release.sh: packaging/schema.json breaks its schema version (above)." >&2; exit 1; }
+cp "$REPO/packaging/schema.json" "$STAGE/schema.json"
 GAME="$STAGE"
 MANIFEST="$OUT/manifest-download.tsv"
 {
@@ -159,10 +222,12 @@ MANIFEST="$OUT/manifest-download.tsv"
     for z in "$STAGE"/Seasons/*.zip; do
         printf '%s\t%s\tSeasons/%s\n' "$(shasum -a 256 "$z" | cut -d ' ' -f 1)" "$(wc -c < "$z" | tr -d ' ')" "$(basename "$z")"
     done
-    for t in rules names clubs club_records; do
+    for t in rules names clubs club_records real_players real_player_clubs real_player_nations; do
         printf '%s\t%s\tSeasons/%s.tsv\n' "$(shasum -a 256 "$STAGE/Seasons/$t.tsv" | cut -d ' ' -f 1)" \
             "$(wc -c < "$STAGE/Seasons/$t.tsv" | tr -d ' ')" "$t"
     done
+    printf '%s\t%s\tschema.json\n' "$(shasum -a 256 "$STAGE/schema.json" | cut -d ' ' -f 1)" \
+        "$(wc -c < "$STAGE/schema.json" | tr -d ' ')"
 } > "$MANIFEST"
 CHECK_ARGS=(--manifest "$MANIFEST")
 if [ "$STAGE_ONLY" = 1 ]; then
@@ -173,9 +238,14 @@ fi
 
 echo "== Mac"
 "$REPO/tools/mac/make_app.sh" --game "$GAME" --sdl2-arm64 "$SDL_MAC/mac-arm64" --sdl2-x86_64 "$SDL_MAC/mac-x86_64" \
-    --out "$REPO/build/mac" --dmg-logo "$SITE/logo.png"
+    --out "$REPO/build/mac" --dmg-logo "$SITE/logo.png" ${PGO:+--pgo "$PGO"}
 DMG="$REPO/build/mac/CM-01-02-Bosman-Edition-$VERSION-mac.dmg"
-python3 -I "$REPO/tools/mac/check_package.py" "$DMG" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"}
+# MAC_SIGN_ID and MAC_NOTARY_PROFILE (tools/mac/make_app.sh) sign and notarise the Mac download; the check then
+# asks for that signature and the stapled ticket.
+MAC_CHECK=()
+[ -n "${MAC_SIGN_ID:-}" ] && MAC_CHECK+=(--sign-id "$MAC_SIGN_ID")
+[ -n "${MAC_NOTARY_PROFILE:-}" ] && MAC_CHECK+=(--notarized)
+python3 -I "$REPO/tools/mac/check_package.py" "$DMG" ${CHECK_ARGS[@]+"${CHECK_ARGS[@]}"} ${MAC_CHECK[@]+"${MAC_CHECK[@]}"}
 cp "$DMG" "$OUT/"
 
 echo "== Windows"
@@ -220,14 +290,35 @@ echo "== Built in $OUT"
 ls -la "$OUT"
 
 if [ "$PUBLISH" != 1 ]; then
+    if [ -n "$UPDATE_KEY" ]; then
+        # The update step with the keychain key, into a preview folder: the publish then writes the same files.
+        rm -rf "${OUT:?}/update-preview"
+        "$REPO/tools/release/write_update_files.sh" --version "$VERSION" --out "$OUT" --site "$OUT/update-preview"
+    fi
     echo "Dry run. Run again with --publish to tag $TAG and upload these files to $GH_REPO."
     exit 0
 fi
 
 PRE=()
 case "$VERSION" in 0.*) PRE=(--prerelease) ;; esac
+[ "$PRERELEASE" = 1 ] && PRE=(--prerelease)
 git -C "$REPO" tag -a "$TAG" -m "CM 01/02 Bosman Edition $VERSION"
 git -C "$REPO" push origin "$TAG"
 gh release create "$TAG" --repo "$GH_REPO" ${PRE[@]+"${PRE[@]}"} --title "CM 01/02 Bosman Edition $VERSION" \
     --notes-file "$OUT/notes.md" "$OUT/$(basename "$DMG")" "$OUT/$(basename "$SETUP")" "$OUT/$(basename "$APPIMAGE")" "$OUT/site-assets.zip" "$OUT/SHA256SUMS"
 echo "Published $TAG."
+
+# The update files (Q666): only now that the release and its downloads are live.
+if [ "$PRERELEASE" = 1 ]; then
+    echo "make_release.sh: a test release (--prerelease): no update files, so no game offers it (Q665)."
+    exit 0
+fi
+"$REPO/tools/release/write_update_files.sh" --version "$VERSION" --out "$OUT" --published || {
+    echo "make_release.sh: the release is live, but the update files failed (above). Fix the cause and run:" >&2
+    echo "  tools/release/write_update_files.sh --version $VERSION --out $OUT --published" >&2
+    exit 1
+}
+echo "make_release.sh: site/update.json, update.json.sig and appcast.xml are signed and checked against the live release."
+echo "Commit them and, with Max's yes, push main: the site workflow publishes them, and the games of 0.8.4 and later"
+echo "then offer $VERSION. Then check the live files:"
+echo "  python3 tools/release/update_files.py check --site https://maxevans60.github.io/cm0102-bosman-edition/ --online"

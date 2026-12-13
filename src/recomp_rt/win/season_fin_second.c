@@ -83,9 +83,11 @@
  * reputation before 0x594080, so the original would pick it. The test switches act in season games whether the fix is
  * on or off, so a run with RECOMP_FIN_SECOND=off shows the fault. */
 #include "win.h"
+#include "season_english.h"
 #include "season.h"
 #include "season_clubs.h"
 #include "season_names.h"
+#include "season_fin_first.h"
 #include "season_fin_second.h"
 
 #include <stdio.h>
@@ -226,7 +228,7 @@ static uint32_t table_of(uint32_t league, int *n)
 /* The South group: the League_Stage of FinFirst's stage 0. */
 static uint32_t south_of(uint32_t first)
 {
-    if (!readable(first)) return 0;
+    if (!readable(first) || season_fin_first_one_table(first)) return 0;     /* one table (0.7.4 slice 16) */
     uint32_t stages = rd32(g_mem, first + LEAGUE_STAGES);
     if (!readable(stages)) return 0;
     uint32_t s = rd32(g_mem, stages);
@@ -293,12 +295,12 @@ static int second_name(const char *name)
     return last_word(name, last, sizeof last) && (!strcmp(last, "3") || !strcmp(last, "iii"));
 }
 
-static int second_team(uint32_t club) { return readable(club) && finnish(club) && second_name(win_str(club + CLUB_NAME)); }
+static int second_team(uint32_t club) { return readable(club) && finnish(club) && second_name(season_english_field(club, CLUB_NAME)); }
 
 /* The first team of a second team (0 when none is found). */
 static uint32_t first_team(uint32_t club)
 {
-    const char *name = win_str(club + CLUB_NAME);
+    const char *name = season_english_field(club, CLUB_NAME);
     const char *want[5] = {0};
     char base[52];
     int l = link_of(name);
@@ -317,12 +319,12 @@ static uint32_t first_team(uint32_t club)
     for (int k = 0; want[k]; k++)
         for (int i = 0; readable(table) && i < count; i++) {
             uint32_t c = table + (uint32_t)i * CLUB_SIZE;
-            if (c != club && !strncmp(win_str(c + CLUB_NAME), want[k], 51) && finnish(c)) return c;
+            if (c != club && !strncmp(season_english_field(c, CLUB_NAME), want[k], 51) && finnish(c)) return c;
         }
     return 0;
 }
 
-static const char *cname(uint32_t club) { return win_str(club + CLUB_NAME); }
+static const char *cname(uint32_t club) { return season_english_field(club, CLUB_NAME); }
 
 /* 1 when a second team may play in the First Division: its first team plays in the Premier Division, or none is
  * found. */
@@ -331,6 +333,8 @@ static int first_allowed(uint32_t club)
     uint32_t f = first_team(club);
     return !f || in_premier(rd32(g_mem, f + CLUB_DIVISION));
 }
+
+int season_fin_first_allowed(uint32_t club) { return switched_off() || !second_team(club) || first_allowed(club); }
 
 int season_fin_barred(uint32_t club, uint32_t div)
 {
@@ -636,6 +640,11 @@ RT_WRAP(00596110, fin_second_chain)
     census("before");
     first_extra = 0;
     uint32_t first = league_of(KEY_FIRST), south = south_of(first);
+    int one_table = season_fin_first_one_table(first);
+    if (one_table) {
+        season_fin_first_settle(first);
+        if (rt_unwinding) return;
+    }
     uint32_t groups[2] = {first, south};
     const char *gname[2] = {"First Division North", "First Division South"};
     if ((old_left > 0 && test_top()) || test_late()) {
@@ -738,7 +747,12 @@ RT_WRAP(00596110, fin_second_chain)
     char *was_prm = log_on() && count > 0 ? calloc((size_t)count, 1) : NULL;
     for (int i = 0; was_prm && i < count; i++)
         was_prm[i] = (char)in_premier(rd32(g_mem, table + (uint32_t)i * CLUB_SIZE + CLUB_DIVISION));
-    o_00596110();
+    if (one_table) {
+        season_fin_first_chain(prm);
+        if (!rt_unwinding) rt_ret_stdcall(0, 1);
+    } else {
+        o_00596110();
+    }
     for (int i = 0; was_prm && !rt_unwinding && i < count; i++) {
         uint32_t club = table + (uint32_t)i * CLUB_SIZE;
         if (!was_prm[i] && in_premier(rd32(g_mem, club + CLUB_DIVISION)))
@@ -761,7 +775,12 @@ RT_WRAP(00595f00, fin_second_refresh)
     char *was_first = calloc((size_t)count, 1);
     for (int i = 0; was_first && i < count; i++)
         was_first[i] = (char)in_first(rd32(g_mem, table + (uint32_t)i * CLUB_SIZE + CLUB_DIVISION));
-    o_00595f00();
+    if (season_fin_first_one_table(league_of(KEY_FIRST))) {
+        season_fin_first_refresh();
+        if (!rt_unwinding) rt_ret_stdcall(0, 0);
+    } else {
+        o_00595f00();
+    }
     if (rule_on() && !rt_unwinding) {
         uint32_t second1 = comp_of(KEY_SECOND1), firstc = comp_of(KEY_FIRST);
         for (int i = 0; i < count && !rt_unwinding; i++) {

@@ -1,8 +1,10 @@
 /* National team stats in the club records (0.6.0 slice 28 fix: club_records.cpp 794). Evidence below; research
  * doc docs/research/2026-10-18-nations-league.md, section "National team stats in the club records". */
 #include "win.h"
+#include "native.h"
 #include "season_comps.h"
 #include "season_nl.h"
+#include "season_cup_forms_game.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +36,7 @@ RT_WRAP(007c3920, club_records_national_stats)
 {
     uint32_t ret = rd32(g_mem, cpu.esp), player = rt_arg(0);
     int category = (int8_t)rd8(g_mem, cpu.esp + 8u);
-    o_007c3920();
+    NATIVE_OR(007c3920);
     if (rt_unwinding || cpu.eax || ret != 0x00445f9bu || category != 5 || !season_comps_on()) return;
     static uint32_t empty;
     if (!empty) empty = win_static_alloc(0x20u);
@@ -90,6 +92,7 @@ RT_WRAP(007c0d70, nl_record_match_log)
     }
     int was = in_finalissima;
     in_finalissima = comp >= 0x10000u && season_finalissima_object(comp);
+    season_cup_ages_match(fixture, rt_arg(1));     /* 0.8.3: the Taça da Liga's age tie-break, reads only */
     o_007c0d70();
     in_finalissima = was;
 }

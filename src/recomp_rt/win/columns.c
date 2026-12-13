@@ -34,20 +34,25 @@
  * Both features only read the game's data and add widgets on the screen, so they change no game state.
  * See docs/research/2026-10-14-columns-and-colours-inventory.md. */
 #include "win.h"
+#include "native.h"
 #include "options.h"
+#include "screen_text.h"
+#include "attr_scheme.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 extern const uint32_t rt_site_profile_value;
+extern const uint32_t rt_site_profile_name;
 extern const uint32_t rt_site_squad_attribute;
 extern const uint32_t rt_site_tactics_area;
 extern const uint32_t rt_site_tactics_area_heading;
 extern const uint32_t rt_site_tactics_status;
 extern const uint32_t rt_site_ratings_area;
 
-/* The colours of the bands, RGB565, light enough for the dark backgrounds of the game. */
+/* The colours of the bands, RGB565, light enough for the dark backgrounds of the game. The attribute bands
+ * are in attr_scheme.h (Bosman and Classic); the condition and morale bands use these. */
 #define COLOUR_LOW 0xFA8Au       /* 1 to 5: red (255, 80, 80) */
 #define COLOUR_MID 0xFD84u       /* 6 to 10: amber (255, 176, 32) */
 #define COLOUR_GOOD 0xA70Cu      /* 11 to 15: light green (160, 224, 96) */
@@ -91,11 +96,11 @@ static uint32_t attribute_colour(const char *s)
     return columns_attribute_colour(v);
 }
 
-/* The attribute colour of a value 1 to 20, or 0 for any other value. The Best XI tab uses it too. */
+/* The attribute colour of a value 1 to 20, or 0 for any other value, in the scheme of the option
+ * attribute_colours (attr_scheme.h; 0 with Off). Bosman has the four bands above. */
 uint32_t columns_attribute_colour(int v)
 {
-    if (v < 1 || v > 20) return 0;
-    return v <= 5 ? COLOUR_LOW : v <= 10 ? COLOUR_MID : v <= 15 ? COLOUR_GOOD : COLOUR_TOP;
+    return attr_scheme_colour(options_enum(OPT_ATTRIBUTE_COLOURS), v);
 }
 
 /* Calls of the game's functions. Each keeps the registers of the caller. */
@@ -184,11 +189,13 @@ static int tactics_condition_view(void)
     return 1;
 }
 
-/* Player Ratings, 8 columns per team: number, box, card box, gap, name, event, rating, goals. New: the
- * condition before the rating. */
-static const uint8_t ratings_move[16] = {0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17};
-static const uint8_t ratings_weights[18] = {14, 1, 5, 1, 60, 21, 12, 7, 7, 14, 1, 5, 1, 60, 21, 12, 7, 7};
-enum { RATINGS_CONDITION = 6 };
+/* Player Ratings, 8 columns per team: number, box, card box, gap, name, event, rating, goals. New, by
+ * option: the condition before the rating (match_columns, widescreen), an assist column after the name
+ * (assist_icons) and narrower card boxes (card_icons). The layout is screen_ratings_layout (screen_text.c).
+ * The new columns are built into these arrays when the view is built. */
+static uint8_t ratings_move[16];
+static uint8_t ratings_weights[20];
+static RatingsLayout ratings_layout;
 
 /* Called by the area create wrap (display.c) before the original: the call sites of the two lists get
  * the new column count and weights. */
@@ -307,8 +314,12 @@ RT_WRAP(00899ea0, tactics_build)
 /* --- The Player Ratings view. --- */
 
 static struct {
-    int area, widget[2][BENCH_TARGET_PLAYERS];
-    uint32_t summary, rows;
+    int area;
+    int widget[2][BENCH_TARGET_PLAYERS];  /* the condition labels */
+    int assist[2][BENCH_TARGET_PLAYERS];  /* the assist labels */
+    uint32_t summary;
+    uint32_t rows;              /* rows a side: 20, or more with the bench of 15 (rt_bench_ratings_rows) */
+    RatingsLayout layout;
 } ratings = {.area = -1};
 
 /* The condition of the player in a row of the view, in per cent, or -1. The view reads its rows from the
@@ -348,26 +359,99 @@ static int widget_ok(int w, int column, int row)
            (int32_t)rd32(g_mem, a + 0x24) == row;
 }
 
+#define SUMMARY_ROW(team, row) rt_bench_record_row_at(ratings.summary, (uint32_t)(team), (uint32_t)(row))
+#define RATING_BASE_SLOT 0xdu       /* the widget number of the first row's number label (0x722ed0 calls 0x7ff270 at 0x7230c5) */
+#define LIGHT_CYAN 0xaebde8u
+
+/* The colour of a match rating, or 0 for none. */
+static uint32_t rating_colour(int rating)
+{
+    switch (screen_rating_band(rating)) {
+    case 1: return COLOUR_LOW;
+    case 2: return COLOUR_MID;
+    case 3: return COLOUR_GOOD;
+    case 4: return COLOUR_TOP;
+    default: return 0;
+    }
+}
+
+static void set_text(int w, const char *text)
+{
+    win_put_str(SCRATCH, text, SCRATCH_SIZE);
+    uint32_t a[2] = {(uint32_t)w, SCRATCH};
+    call_this(SET_TEXT, SCREENS, 2, a);
+}
+
+/* Rating colours (issue 82): the rating widget of each row. 0x722ed0 makes seven widgets for each row, in
+ * the order number, two card boxes, name, event, rating and goals, team 0 first, so the rating of a row is
+ * widget base + (team * 20 + row) * 7 + 5, where the base is the number label that the build keeps in node
+ * slot 0xd. 0x723350 sets each rating text to "%d" of the byte at record + 0x35, and leaves it empty for a
+ * substitute (row 11 or more) whose record byte +0x32 is 0x80 or more (0x723636). The runtime sets the
+ * colour and the same text again. */
+static void ratings_colour(int team, int row)
+{
+    uint32_t rec = SUMMARY_ROW(team, row);
+    if (rd8(g_mem, rec + 0x1d) == 0xfb) return;
+    if (row >= 11 && rd8(g_mem, rec + 0x32) >= 0x80) return;
+    int rating = rd8(g_mem, rec + 0x35);
+    uint32_t colour = rating_colour(rating);
+    if (!colour) return;
+    uint32_t base = node_slot(RATING_BASE_SLOT);
+    /* With the bench of 15 the view draws rows 0..19 of both teams first, then rows 20.. of team 0, then those of
+     * team 1 (rt_bench_ratings_passes, bench_record.c), so a row from 20 on has its widgets after the first 40. */
+    int slot = row < 20 ? team * 20 + row
+                        : 40 + (team ? (int)rt_bench_ratings_extra(ratings.summary, 0) : 0) + row - 20;
+    int w = (int)base + slot * 7 + 5;
+    if (!widget_ok(w, team * ratings.layout.stride + ratings.layout.rating, row)) return;
+    wr16(g_mem, WIDGETS + WIDGET_SIZE * (uint32_t)w + 0x78, (uint16_t)colour);
+    char text[8];
+    snprintf(text, sizeof text, "%d", rating);
+    set_text(w, text);
+}
+
+/* Assist icons (issue 103): the assists of a player in the match are the byte at record + 0x27. The game
+ * copies it into the ten-match ring of the player search at +0x17 (player_search_record_scouted_club_match
+ * 0x7bd310). The contract bonus 0x4ca6d0 and PlayerStats::record_match 0x7c0d70 use it as assists. */
+static int ratings_assists(int team, int row)
+{
+    uint32_t rec = SUMMARY_ROW(team, row);
+    if (rd8(g_mem, rec + 0x1d) == 0xfb) return 0;
+    return rd8(g_mem, rec + 0x27);
+}
+
 static void ratings_refresh(void)
 {
     if (ratings.area < 0) return;
+    const RatingsLayout *l = &ratings.layout;
     scratch_keep();
     for (int team = 0; team < 2; team++)
         for (uint32_t row = 0; row < ratings.rows; row++) {
-            int w = ratings.widget[team][row];
-            if (!widget_ok(w, team * 9 + RATINGS_CONDITION, row)) {
-                ratings.area = -1;
-                scratch_restore();
-                return;
+            if (l->condition >= 0) {
+                int w = ratings.widget[team][row];
+                if (!widget_ok(w, team * l->stride + l->condition, row)) {
+                    ratings.area = -1;
+                    scratch_restore();
+                    return;
+                }
+                int c = ratings_condition(team, row);
+                char text[16] = "";
+                if (c >= 0) snprintf(text, sizeof text, "%d%%", c);
+                if (c >= 0 && options_bool(OPT_CONDITION_COLOURS))
+                    wr16(g_mem, WIDGETS + WIDGET_SIZE * (uint32_t)w + 0x78, (uint16_t)condition_colour(c));
+                set_text(w, text);
             }
-            int c = ratings_condition(team, row);
-            char text[16] = "";
-            if (c >= 0) snprintf(text, sizeof text, "%d%%", c);
-            if (c >= 0 && options_bool(OPT_CONDITION_COLOURS))
-                wr16(g_mem, WIDGETS + WIDGET_SIZE * (uint32_t)w + 0x78, (uint16_t)condition_colour(c));
-            win_put_str(SCRATCH, text, SCRATCH_SIZE);
-            uint32_t a[2] = {(uint32_t)w, SCRATCH};
-            call_this(SET_TEXT, SCREENS, 2, a);
+            if (l->assist >= 0) {
+                int w = ratings.assist[team][row];
+                if (!widget_ok(w, team * l->stride + l->assist, row)) {
+                    ratings.area = -1;
+                    scratch_restore();
+                    return;
+                }
+                char text[16];
+                screen_assist_text(ratings_assists(team, row), text, sizeof text);
+                set_text(w, text);
+            }
+            if (options_bool(OPT_RATING_COLOURS)) ratings_colour(team, row);
         }
     scratch_restore();
 }
@@ -380,12 +464,22 @@ RT_WRAP(00722ed0, ratings_build)
 {
     columns_off();
     ratings.area = -1;
-    if (columns_wanted()) {
+    int condition = columns_wanted();
+    int assists = options_bool(OPT_ASSIST_ICONS);
+    int small_cards = options_enum(OPT_CARD_ICONS) == CARDS_SMALL;
+    int colours = options_bool(OPT_RATING_COLOURS);
+    if (condition || assists || small_cards || colours) {
+        screen_ratings_layout(condition, assists, small_cards, &ratings_layout);
+        const RatingsLayout *l = &ratings_layout;
+        for (int team = 0; team < 2; team++) {
+            for (int c = 0; c < 8; c++) ratings_move[team * 8 + c] = (uint8_t)(team * l->stride + l->move[c]);
+            memcpy(ratings_weights + team * l->stride, l->weights, (size_t)l->stride);
+        }
         cols.pending = 1;
         cols.columns = 16;
         cols.move = ratings_move;
         cols.weights = ratings_weights;
-        cols.new_columns = 18;
+        cols.new_columns = 2 * l->stride;
     }
     o_00722ed0();
     int area = cols.area;
@@ -394,16 +488,22 @@ RT_WRAP(00722ed0, ratings_build)
     uint32_t slot0 = node_slot(0);
     ratings.summary = slot0 ? rd32(g_mem, slot0 + 0x5f) : node_slot(0x20);
     ratings.rows = rt_bench_ratings_rows(ratings.summary);
+    ratings.layout = ratings_layout;
+    const RatingsLayout *l = &ratings.layout;
     scratch_keep();
     for (int team = 0; team < 2; team++)
-        for (uint32_t row = 0; row < ratings.rows; row++)
-            ratings.widget[team][row] = label(area, team * 9 + RATINGS_CONDITION, row, 0xc, 2, rd16(g_mem, YELLOW), "");
+        for (uint32_t row = 0; row < ratings.rows; row++) {
+            if (l->assist >= 0)
+                ratings.assist[team][row] = label(area, team * l->stride + l->assist, row, 0xc, 2, rd16(g_mem, LIGHT_CYAN), "");
+            if (l->condition >= 0)
+                ratings.widget[team][row] = label(area, team * l->stride + l->condition, row, 0xc, 2, rd16(g_mem, YELLOW), "");
+        }
     scratch_restore();
     ratings.area = area;
     ratings_refresh();
 }
 
-/* The Player Ratings update: the runtime updates the conditions after it. */
+/* The Player Ratings update: the runtime updates the extra columns after it. */
 RT_WRAP(00723350, ratings_update)
 {
     o_00723350();
@@ -427,7 +527,7 @@ void o_004cc2e0(void);
 RT_WRAP(0062c590, condition_get)
 {
     uint32_t kind = rt_arg(1);
-    o_0062c590();
+    NATIVE_OR(0062c590);
     if (!rt_unwinding && kind == 1) last.condition = (int16_t)cpu.eax;
 }
 
@@ -436,6 +536,18 @@ RT_WRAP(008aafd0, match_condition_get)
 {
     o_008aafd0();
     if (!rt_unwinding) last.condition = (int8_t)cpu.eax;
+}
+
+/* The match rating of a player in the tactics screen, thiscall on the tactics object (index, live): al is
+ * the byte at +0x1b of the match record (0x8ab150: movsx for the row, cmp 0xfb and 0xff for no player, then
+ * mov al, [eax + 0x1b]). The Match Rating view prints it as "%d" in font 2 (columns inventory). The runtime
+ * colours the next label when its text is that rating (rating_colours, issue 82). */
+static int last_rating = -1;
+void o_008ab150(void);
+RT_WRAP(008ab150, match_rating_get)
+{
+    o_008ab150();
+    if (!rt_unwinding) last_rating = (uint8_t)cpu.eax;
 }
 
 /* The morale word of a player, thiscall (player, text, size). */
@@ -461,14 +573,31 @@ static uint32_t condition_label_colour(const char *s)
 }
 
 void o_00804100(void);
-void groups_label_before(void);
+int groups_label_before(void);
+void side_bar_cell_before(void);
+void table_gd_label_before(void);
+void table_gd_label_after(void);
+void position_views_label_before(void);
+void table_places_cell_before(int nargs);
 
 /* The label create 0x804100. */
 RT_WRAP(00804100, label_create)
 {
-    groups_label_before();
+    table_places_cell_before(9);        /* the position cell of a league table (table_places.c) */
+    side_bar_cell_before();
+    table_gd_label_before();
+    /* RECOMP_COLOUR_LOG=1 also logs each name label of the profile's attribute table, the button of the hidden
+     * attributes as "[button] text" (issue 227: tests/smoke/attribute_groups_run.py checks the layout). */
+    uint32_t name_label = rd32(g_mem, cpu.esp) == rt_site_profile_name && getenv("RECOMP_COLOUR_LOG") ? rt_arg(8) : 0;
+    if (groups_label_before()) {        /* the button of the hidden attributes took the label's place */
+        if (name_label) fprintf(stderr, "recomp: profile name \"[button] %s\"\n", win_str(name_label));
+        if (!rt_unwinding) table_gd_label_after();
+        return;
+    }
+    if (name_label) fprintf(stderr, "recomp: profile name \"%s\"\n", win_str(name_label));
+    position_views_label_before();      /* key attributes and position colours (position_views.c) */
     uint32_t ret = rd32(g_mem, cpu.esp);
-    if ((ret == rt_site_profile_value || ret == rt_site_squad_attribute) && options_bool(OPT_ATTRIBUTE_COLOURS)) {
+    if ((ret == rt_site_profile_value || ret == rt_site_squad_attribute) && options_enum(OPT_ATTRIBUTE_COLOURS) != ATTRIBUTE_COLOURS_OFF) {
         uint32_t text = rt_arg(8);
         uint32_t colour = text ? attribute_colour(win_str(text)) : 0;
         if (colour) wr32(g_mem, cpu.esp + 4 + 4 * 7, colour);
@@ -478,6 +607,15 @@ RT_WRAP(00804100, label_create)
         uint32_t colour = text ? condition_label_colour(win_str(text)) : 0;
         if (colour) wr32(g_mem, cpu.esp + 4 + 4 * 7, colour);
     }
+    if (last_rating > 0 && tactics_building && options_bool(OPT_RATING_COLOURS) && rt_arg(6) == 2) {
+        int v;
+        uint32_t text = rt_arg(8);
+        if (text && screen_count_text(win_str(text), &v) && v == last_rating) {
+            uint32_t colour = rating_colour(v);
+            if (colour) wr32(g_mem, cpu.esp + 4 + 4 * 7, colour);
+        }
+    }
+    last_rating = -1;
     last.condition = -1;   /* a value colours only the next label */
     last.morale_colour = 0;
     /* RECOMP_COLOUR_LOG=1: the text and the colour of each value label of the profile, for the check that
@@ -485,4 +623,5 @@ RT_WRAP(00804100, label_create)
     if (ret == rt_site_profile_value && getenv("RECOMP_COLOUR_LOG") && rt_arg(8))
         fprintf(stderr, "recomp: profile value \"%s\" colour %#x\n", win_str(rt_arg(8)), rt_arg(7) & 0xffff);
     o_00804100();
+    if (!rt_unwinding) table_gd_label_after();
 }

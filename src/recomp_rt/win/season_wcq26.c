@@ -26,9 +26,11 @@
  *   tournament.
  * - The tournament: Oceania stages 2 (semi-finals) and 3 (finals), single matches on 26 and 31 March. */
 #include "win.h"
+#include "season_english.h"
 #include "season.h"
 #include "season_intl.h"
 #include "season_nl.h"
+#include "fa_verdicts.h"
 #include "season_wcq26.h"
 #include "season_ofc_first.h"
 #include "season_concacaf26.h"
@@ -273,6 +275,20 @@ uint32_t rt_wcq26_south_america_direct(uint32_t self, uint32_t original)
     return season_wcq26(self) ? 6u : original;
 }
 
+/* The FA's verdict on a South American campaign (issue 282). get_qualification_status 0x921630 (vtable +0x70, the
+ * expectation that set_season_expectations 0x6a3770 stores) and get_qualification_status_change 0x921670 (vtable
+ * +0x74, the grade that review_national_team_performance 0x6a5610 reads when the section ends, through
+ * clear_competition_for_comp_clubs 0x775420 from record_season_honours 0x90fbe0) count a table place (Comp_Stats
+ * 0x12 predicted, 0x13 final) below 6 - +0xee as qualified: `mov edx, 6` at 0x92164e and `mov ecx, 6` at 0x9216a2,
+ * this in esi. 6 is the original's 4 direct places (0x921098) plus 2, so the play-off place counts too. In the gate
+ * the direct places are 6, so the bound is 8: the 6th qualifies and the 7th goes to the tournament, as the 5th went
+ * to the play-off. With the original's 6 the 6th of a 2026 campaign was graded as out and its manager's FA
+ * confidence fell to 3500 or less. */
+uint32_t rt_wcq26_south_america_bound(uint32_t self, uint32_t original)
+{
+    return fa_south_america_bound(season_wcq26(self), original);
+}
+
 #define SA_EXEMPT 0xeeu                 /* byte: the hosts and holder of South America (count_exempt_nations) */
 #define CONTINENT_SOUTH_AMERICA 0x9cfa1cu
 #define CONTINENT_NORTH_AMERICA 0x9cfa14u
@@ -442,6 +458,21 @@ void rt_wcq26_asia_format(uint32_t self)
     if (rd8(g_mem, self + 0xeeu)) wr8(g_mem, self + 0xeeu, 0);     /* the shape of no host, as slice 27's A1 */
 }
 
+/* Issue 282 (original_faults.c, group fa_verdicts): 1 when the team ends within the direct places of an Asian
+ * final group (stage 9 or 10; the first status count, League +0xbe, which 0x91377f and 0x9139c0 write), 0 when it
+ * ends below them, -1 when it played in neither. Any shape: the original's and the gate's. */
+int season_wcq26_asia_final_direct(uint32_t comp, uint32_t team)
+{
+    for (int g = 9; g <= 10; g++) {
+        uint32_t st = stage_of(comp, g);
+        if (!st) continue;
+        int teams = (int16_t)rd16(g_mem, st + F_TEAMS), direct = rd8(g_mem, st + 0xbeu);
+        for (int pos = 0; pos < teams && pos < 64; pos++)
+            if (table_club(st, pos) == team) return pos < direct;
+    }
+    return -1;
+}
+
 /* ---- The AFC and OFC pools: every host out ---- */
 
 /* The pool builders of Asia 0x913f60 and Oceania 0x91fa80 (thiscall (), from the ctor and start_new_season) count
@@ -572,7 +603,7 @@ static const char *const renamed[][2] = {
 static int nation_named(uint32_t nations, int count, const char *name)
 {
     for (int id = 0; id < count; id++)
-        if (!strcmp(win_str(nations + (uint32_t)id * NATION_SIZE + 4u), name)) return 1;
+        if (!strcmp(season_english_field(nations + (uint32_t)id * NATION_SIZE, 4u), name)) return 1;
     return 0;
 }
 
@@ -608,11 +639,11 @@ static int europe_nations(uint32_t self, uint32_t *out, int max, int log)
     for (int id = 0; id < count && n < max; id++) {
         uint32_t nation = nations + (uint32_t)id * NATION_SIZE, c = rd32(g_mem, nation + 0x71u);
         if (!readable(c) || rd32(g_mem, c) != rd32(g_mem, 0x9cfa10u)) continue;
-        if (!strcmp(win_str(nation + 4u), "Russia") && season_wcq26(self)) {
+        if (!strcmp(season_english_field(nation, 4u), "Russia") && season_wcq26(self)) {
             russia = 1;
             continue;
         }
-        if (superseded(nations, count, win_str(nation + 4u))) {
+        if (superseded(nations, count, season_english_field(nation, 4u))) {
             if (log)
                 fprintf(stderr, "recomp: season intl: wc qualifying %d: Europe leaves out %s (a later record of it "
                                 "is in the data)\n", year_of(self) + 2, win_str(nation + 4u));
@@ -644,7 +675,7 @@ void season_wcq26_log_pool(uint32_t self, const char *what)
     size_t len = 0;
     for (int k = 0; readable(pool) && k < n && k < 64; k++) {
         uint32_t team = rd32(g_mem, pool + 4u * (uint32_t)k), nation = readable(team) ? rd32(g_mem, team + 0x53u) : 0;
-        const char *name = readable(nation) ? win_str(nation + 4u) : "(none)";
+        const char *name = readable(nation) ? season_english_field(nation, 4u) : "(none)";
         kosovo |= !strcmp(name, "Kosovo");
         if ((!readable(nation) || !readable(rd32(g_mem, nation + 0x71u)) || !strcmp(name, "Yugoslavia")) &&
             len < sizeof odd - 60)

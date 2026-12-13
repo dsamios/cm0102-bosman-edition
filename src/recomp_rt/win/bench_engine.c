@@ -16,6 +16,7 @@
  * - find_nearest_outfield_player 0x6c30e0 and update_offside_lines 0x6c3aa0: 20 unrolled rows; callees
  *   0x717410 -> 0x6c38c0 (role) and 0x6f09b0 (distance table 0xa15e44) only read memory. */
 #include "win.h"
+#include "native.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -62,7 +63,12 @@ static void with_engine_rows(void (*fn)(void))
 
 /* Watched 0x6b5736 and background 0x6b5986 match steps can alternate while both engines are live. */
 void o_006b98c0(void);
-RT_WRAP(006b98c0, bench_match_steps) { with_engine_rows(o_006b98c0); }
+void injury_pause_steps(uint32_t match);   /* injury_pause.c (pause_minor_injury) */
+RT_WRAP(006b98c0, bench_match_steps)
+{
+    injury_pause_steps(cpu.ecx);
+    with_engine_rows(o_006b98c0);
+}
 
 /* Live tactics also enters engine methods outside match steps (0x8a8304, 0x8a8313,
  * 0x8abab6, 0x8abacc and 0x8ac4f9). */
@@ -354,7 +360,7 @@ RT_WRAP(006c30e0, find_nearest_outfield_player)
         fprintf(stderr, "recomp: bench engine: match with %u and %u named substitutes\n", named[0], named[1]);
     }
     if (rows <= BENCH_LEGACY_PLAYERS) {
-        o_006c30e0();
+        NATIVE_OR(006c30e0);            /* the recompiled function or the native one (nmatch_eng.c) */
         return;
     }
     uint32_t p = rt_bench_nearest_outfield(cpu.ecx, rt_arg(0), rt_arg(1), rt_arg(2), rt_arg(3), rows);
@@ -367,7 +373,7 @@ RT_WRAP(006c3aa0, update_offside_lines)
 {
     uint32_t rows = rt_bench_rows_for_engine(cpu.ecx);
     if (rows <= BENCH_LEGACY_PLAYERS) {
-        o_006c3aa0();
+        NATIVE_OR(006c3aa0);            /* the recompiled function or the native one (nmatch_eng.c) */
         return;
     }
     rt_bench_offside_lines(cpu.ecx, rows);

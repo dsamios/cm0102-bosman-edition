@@ -11,12 +11,15 @@
  * (user32.c), RECOMP_NO_BOX=1 (message boxes only on stderr), RECOMP_USER_DIR (another user folder,
  * for test runs). */
 #include "win.h"
+#include "native.h"
 #include "qsort6.h"
 
 int bench_capacity_self_test(void);
 int bench_engine15_self_test(void);
 int substitutions_self_test(void);
 int layout_reads_self_test(void);   /* layout_reads.c (open item 138b) */
+int comp_history_self_test(void);   /* comp_history.c (fault F324) */
+int random_hook_self_test(void);    /* random_hook_test.c (fault F371) */
 #include "host.h"
 #include "season.h"
 #include "options.h"
@@ -26,6 +29,7 @@ int layout_reads_self_test(void);   /* layout_reads.c (open item 138b) */
 #include "season_clubs.h"
 #include "season_records.h"
 #include "invite.h"
+#include "update_now.h"
 
 #include <SDL.h>
 #include <stdlib.h>
@@ -146,6 +150,8 @@ int main(int argc, char **argv)
     /* An invite link (0.7.0 slice 8): the computer starts the program with "cm0102://join/<code>" as its only
      * argument (invite.h). It goes to the runtime, and no argument reaches the game's command line. */
     invite_register();
+    update_notice_start();               /* game updates U2: the update check on its own thread (update_notice.c) */
+    update_now_resume();                 /* game updates U4: says so when the last Update now did not end */
     if (first < argc && !strncasecmp(argv[first], "cm0102:", 7)) {
         invite_open(argv[first]);
         first = argc;
@@ -215,6 +221,11 @@ int main(int argc, char **argv)
                 rt_bench_engine_probe, rt_bench_storage_probe, rt_bench_selection_probe, rt_bench_bench_cap);
     }
     if (rt_bench_engine_probe && rt_bench_bench_cap > 9) season_subs_bench_max = rt_bench_bench_cap;
+    /* The native match engine and team selection (0.8.2) know the original's 20 rows a side: with the expanded engine
+     * layout, its functions there run recompiled, widened by bench_engine.py (native_check.c). */
+    if (rt_bench_engine_probe) native_hold_range(0x6b0000u, 0x720000u);
+    if (getenv("RECOMP_COMP_HISTORY_TEST")) return comp_history_self_test();  /* comp_history.c */
+    if (getenv("RECOMP_RANDOM_HOOK_TEST")) return random_hook_self_test();  /* random_hook_test.c */
     f_00947a13();
     fprintf(stderr, "cm0102_recomp: the entry point returned %u\n", cpu.eax);
     at_end();

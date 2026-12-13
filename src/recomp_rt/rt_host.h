@@ -52,6 +52,17 @@ uint32_t rt_heap_arena_bytes(void);       /* the arena: RT_HEAP_ARENA, or RECOMP
 #define RT_ZONE_SIZE 0x10000000u
 extern int (*rt_heap_zone)(void);
 uint32_t rt_heap_zone_top(void);
+/* The match arena (heap.c, win/match_par.c): while rt_arena_lo is set (a worker of the per-match seed mode), new
+ * blocks come from [rt_arena_lo, rt_arena_hi), and rt_arena_defer gets each free of a block outside it. In the game
+ * process rt_arena_freed gets each free of a block of the area. rt_arena_end gives the live blocks of the slot and
+ * its top. */
+#define RT_ARENA_BASE 0x30000000u
+#define RT_ARENA_SIZE 0x10000000u
+extern uint32_t rt_arena_lo, rt_arena_hi;
+extern void (*rt_arena_defer)(uint32_t addr);
+extern void (*rt_arena_freed)(uint32_t addr);
+void rt_arena_begin(uint32_t lo, uint32_t hi);
+uint32_t rt_arena_end(uint32_t *top);
 
 /* A host function at a fake address that the original can call (stdcall: it pops its own arguments).
  * The same function under another name gets another address; rt_call_target tells them apart. */
@@ -60,6 +71,7 @@ uint32_t rt_host_fn(const char *name, RtFn fn);
 const char *rt_name_of(uint32_t target);
 /* Calls the original's function at target with nargs 32-bit arguments; returns eax. */
 uint32_t rt_callback(uint32_t target, int nargs, const uint32_t *args);
+uint64_t rt_callback64(uint32_t target, int nargs, const uint32_t *args);     /* edx:eax */
 void rt_missing_method(const char *iface, uint32_t offset) __attribute__((noreturn));
 /* Runs before a fatal stop exits, for example to save the screen. */
 extern void (*rt_on_fatal)(void);

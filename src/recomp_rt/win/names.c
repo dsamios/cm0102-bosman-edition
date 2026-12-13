@@ -65,6 +65,9 @@ static int widget_index(uint32_t w)
 void o_005ee590(void);
 void o_005e6d80(void);
 void o_0055f7c0(void);
+void star_players_forget(uint32_t display);
+void star_players_widget_drawn(uint32_t w);
+void version_mark_widget_drawn(uint32_t w);
 void foreign_forget(void);
 
 /* The reset of a Display to empty (0x55f7c0, thiscall, 1 stack argument): the game does it when it builds
@@ -72,6 +75,7 @@ void foreign_forget(void);
  * that the game has not drawn yet must not be compared with the old hash (Q150). */
 RT_WRAP(0055f7c0, display_reset)
 {
+    star_players_forget(cpu.ecx);               /* the marks and the ranking of the squad list (star_players.c) */
     if (cpu.ecx == DISPLAY) {
         foreign_forget();                   /* the rules of the foreign player colour (foreign.c) */
         memset(hashed, 0, sizeof hashed);
@@ -99,6 +103,8 @@ RT_WRAP(005ee590, widget_draw)
     uint32_t outer = drawn_widget;
     drawn_widget = cpu.ecx;
     o_005ee590();
+    star_players_widget_drawn(drawn_widget);    /* before the hash: the star is part of the picture (covered, 227) */
+    version_mark_widget_drawn(drawn_widget);    /* the Bosman version under "Version 3.9.68" (issue 252) */
     int i = widget_index(drawn_widget);
     uint32_t surface = rd32(g_mem, DRAW_SURFACE);
     if (i >= 0 && surface) {
