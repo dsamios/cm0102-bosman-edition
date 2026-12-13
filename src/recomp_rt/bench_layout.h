@@ -162,6 +162,7 @@ int rt_bench_subs15_log_on(void);
 /* From the wrap of 0x6e2000 (win/call_up_news.c): with the switch, the picks of a call from make_substitutions. */
 void rt_bench_subs15_force_picks(uint32_t esp_at_entry);
 uint32_t rt_bench_ratings_rows(uint32_t record);
+uint32_t rt_bench_ratings_extra(uint32_t record, uint32_t side);   /* rows 20.. that a side's pass draws */
 /* The C forms of find_nearest_outfield_player 0x6c30e0 (thiscall side, col, row, ignore_delay) and
  * update_offside_lines 0x6c3aa0 over the given rows of each side (the wraps use them above 20 rows). */
 uint32_t rt_bench_nearest_outfield(uint32_t engine, uint32_t side, uint32_t col, uint32_t row, uint32_t ignore,

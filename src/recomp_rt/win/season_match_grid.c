@@ -12,6 +12,7 @@
  * original does after its box (no move, ret 8), with no write through its fields. */
 
 #include "win.h"
+#include "teamsel.h"
 #include "season.h"
 
 #include <stdio.h>
@@ -90,7 +91,9 @@ RT_WRAP(006b7f20, match_subs_test)
     if (used > 0 && used <= 9 && fixture >= 0x10000u)
         wr16(g_mem, fixture + 0x4d, (uint16_t)((rd16(g_mem, fixture + 0x4d) & 0xff0fu) | (uint32_t)(used << 4)));
     uint32_t engine = cpu.ecx;
+    teamsel_match_enter(rt_arg(1));     /* the quick argument (0x6b4af0), for the test turbo of teamsel.c */
     rt_bench_with_fixture_rows(fixture, o_006b7f20);
+    teamsel_match_leave();
     /* Substitution opportunities (match_subs.c): the count of each side, after MATCH_MAN::init has set +0x17. */
     rt_subs_opp_match_start(engine);
 }

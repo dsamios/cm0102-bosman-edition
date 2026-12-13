@@ -51,6 +51,7 @@ int season_code_on(void);
 
 /* 1 from a made or loaded game to its end (free_game_data 0x82ff40): a game runs. */
 int season_game_on(void);
+int season_game_seen(void);    /* 1 once a game was made or loaded in this run, also after it ended */
 
 /* Reads the test variable RECOMP_START_SEASON. Call it once at start, before the game runs. */
 void season_init(void);
@@ -78,6 +79,7 @@ int season_set_new_game(int start_year, int changing_rules);
  * year gets 2001 for a save without a season part. Returns 1 with a part, 0 without one (or for a file that is
  * no save), -1 for a damaged part (year stays 2001). It only reads the file. */
 int season_of_save(const char *host, int *year);
+int season_save_refused(const char *winpath, int full);   /* 1 when the load of the save would be refused (slice 19) */
 
 /* At each human turn (testrun.c): the test log of RECOMP_SEASON_LOG=1. */
 void season_log_turn(void);

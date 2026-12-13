@@ -154,6 +154,8 @@ PATCHES = {
     # docs/research/2026-10-19-world-cup-48.md, "Qualifying"). Each gives the original's value outside the gate (a
     # section whose campaign +0x40 + 2 is a World Cup of 48 teams, in a season game). this in the register named.
     0x921098: (0x4, "rt_wcq26_south_america_direct(esi, 4u)"),     # set_up_rules 0x921040: direct places, 6
+    0x92164E: (0x6, "rt_wcq26_south_america_bound(esi, 6u)"),      # 0x921630: FA expectation bound, 8 (issue 282)
+    0x9216A2: (0x6, "rt_wcq26_south_america_bound(esi, 6u)"),      # 0x921670: FA grade bound, 8 (issue 282)
     0x91377F: (0x2, "rt_wcq26_asia_direct(esi, 2u)"),               # final groups 0x913740: group A's places
     0x913BCE: (0x2, "rt_wcq26_asia_playoff_row(esi, 0, 2u)"),       # play-off 0x913b60: the row after them, stage 9
     0x913BDA: (0x2, "rt_wcq26_asia_playoff_row(esi, 1, 2u)"),       # and stage 10
@@ -256,8 +258,11 @@ PATCHES = {
     # stage[3] the knockout. Group g takes the teams g, g + groups, ... of +0xee. rt_intl_copa_ko gives the
     # knockout stage index (2), rt_intl_copa_groups the group count (3). Both give the original's value in the
     # base game and for an edition of 12 teams. this in esi or ecx.
-    0x5E0710: (0xC, "(4u * (rt_intl_copa_ko(esi, 2u) + 1u))"),     # ctor: malloc of the stage array
-    0x5E0729: (0x3, "(rt_intl_copa_ko(esi, 2u) + 1u)"),             # ctor: stage count +0x2c
+    0x5E0710: (0xC, "(4u * (rt_intl_copa_ko_ctor(esi, 2u) + 1u))"),  # ctor: malloc of the stage array
+    0x5E0729: (0x3, "(rt_intl_copa_ko_ctor(esi, 2u) + 1u)"),        # ctor: stage count +0x2c
+    # Copa America of two zones of 6 (0.7.4 slice 29, C35): rt_intl_copa_size gives the teams of a group (4).
+    0x5E11E9: (0xEC, "(0x3bu * rt_intl_copa_size(esi))"),           # group A 0x5e11e0: malloc of the table
+    0x5E16D0: (0x10, "(4u * rt_intl_copa_size(esi))"),              # group builder 0x5e16b0: malloc of the teams
     0x5E0F56: (0x2, "rt_intl_copa_ko(ecx, 2u)"),                    # result news (vtable +0x48)
     0x5E13B5: (0x2, "rt_intl_copa_ko(ecx, 2u)"),                    # stage news (vtable +0x44)
     0x5E1437: (0x8, "(4u * rt_intl_copa_ko(esi, 2u))"),             # stage news: round record of stage[ko]
@@ -421,6 +426,11 @@ INSNS = {
     # 3 * k of +0xee: 4 * k with 16 teams. start_new_season 0x5e1530 keeps the stage array of the ctor: after
     # the step (0x5e1590) an edition of another size gets a new array. The instruction only moves this to ecx.
     0x5E128E: ("lea ecx, [eax + eax*2]", "ecx = eax * rt_intl_copa_groups(esi, 3u);"),
+    # 0.7.4 slice 28b (C33): the teams of a group (4): 3 in the Gold Cups of 2002 and 2003, and in a group with a place
+    # of a nation that the data cannot field. Group A 0x5e11ee, the copy 0x5e171c and the stage 0x5e17c5 of the others.
+    0x5E11EE: ("mov word ptr [esi + 0x3e], 4", "W16(esi + 0x3eu, rt_intl_copa_group_size(esi, 0u));"),
+    0x5E171C: ("mov edx, 4", "edx = rt_intl_copa_group_size(esi, edi + 1u);"),
+    0x5E17C5: ("push 4", "esp -= 4; W32(esp, rt_intl_copa_group_size(esi, edi + 1u));"),
     0x5E1595: ("mov ecx, esi", "SYNC(); rt_intl_copa_stages(esi); ecx = esi;"),
     # EuroChampQual (0.6.0 slice 27): the hosts that the qualifying pool leaves out (+0xf6) are counted at
     # 0x57f6b7..0x57f6e4 and may be 0 to 2 (box "euro_champ_qual.cpp 1245" at 0x57f6fa only above 2); the pool

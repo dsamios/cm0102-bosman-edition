@@ -27,6 +27,7 @@
 #include "dbfolders.h"
 #include "cp1252.h"
 #include "folder_names.h"
+#include "save_order.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -176,6 +177,7 @@ static int copy_file(const char *from, const char *to)
     long r;
     int ok = 0;
     while ((r = host_read(in, buf, sizeof buf)) > 0) {
+        win_work_pump();
         if (host_write(out, buf, (uint32_t)r) != r) { ok = -1; break; }
     }
     if (r < 0) ok = -1;
@@ -569,6 +571,68 @@ int win_is_file_handle(uint32_t h) { return fd_of(h) >= 0 || mem_slot(h) >= 0; }
 #define KEEP_MAX 4
 static struct { char *path; int fd; int flags; char *name; uint32_t access, disposition; } kept[KEEP_MAX];
 static char *fd_keep[MAX_FILES];              /* the host path of a handle of KEEP_NAME in the user folder */
+
+/* The check of native.h (native_check.c) forks a child that runs the recompiled code while the parent runs the
+ * native code. The two processes share the files, and the offset of each file open at the fork (the kept handles too). A write of the
+ * child (select_euro_registered_players 0x85aae0 appends 48 bytes to a file through 0x6e2000) moves the end of
+ * the file, the parent then appends after it, and the game keeps the position in memory. So the parent saves the
+ * offset of each open file before the fork; the child notes the size of each file before its first write to it,
+ * in a block that both processes share; after the child ends, the parent cuts each such file back to that size
+ * and puts the offsets back, before its own run. Only POSIX hosts run the check. */
+#ifndef _WIN32
+#include <sys/mman.h>
+#include <unistd.h>
+#define CHILD_FILES 32
+typedef struct {
+    int n;
+    struct { char path[1024]; long long size; } f[CHILD_FILES];
+} ChildWrites;
+static ChildWrites *child_writes;
+static long long saved_off[MAX_FILES], saved_keep_off[KEEP_MAX];
+
+void files_offsets_save(void)
+{
+    if (!child_writes) {
+        void *m = mmap(NULL, sizeof *child_writes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+        if (m == MAP_FAILED) rt_fatal("native check: no shared block for the file writes");
+        child_writes = m;
+    }
+    child_writes->n = 0;
+    for (int i = 0; i < MAX_FILES; i++)
+        saved_off[i] = fd_used[i] && fds[i] >= 0 ? (long long)lseek(fds[i], 0, SEEK_CUR) : -1;
+    for (int k = 0; k < KEEP_MAX; k++)
+        saved_keep_off[k] = kept[k].path ? (long long)lseek(kept[k].fd, 0, SEEK_CUR) : -1;
+}
+
+/* In the child of a check: the size of the file of handle slot i before its first write. */
+static void child_write_note(uint32_t i, int fd)
+{
+    extern int native_in_child;
+    if (!native_in_child || !child_writes || !fd_path[i]) return;
+    for (int k = 0; k < child_writes->n; k++)
+        if (!strcmp(child_writes->f[k].path, fd_path[i])) return;
+    if (child_writes->n == CHILD_FILES) rt_fatal("native check: the child wrote more files than the check holds");
+    int k = child_writes->n++;
+    snprintf(child_writes->f[k].path, sizeof child_writes->f[k].path, "%s", fd_path[i]);
+    off_t at = lseek(fd, 0, SEEK_CUR);
+    child_writes->f[k].size = (long long)lseek(fd, 0, SEEK_END);
+    lseek(fd, at, SEEK_SET);
+}
+
+void files_offsets_restore(void)
+{
+    for (int k = 0; child_writes && k < child_writes->n; k++)
+        if (truncate(child_writes->f[k].path, (off_t)child_writes->f[k].size) != 0)
+            rt_fatal("native check: %s cannot be cut back to its size", child_writes->f[k].path);
+    for (int i = 0; i < MAX_FILES; i++)
+        if (fd_used[i] && fds[i] >= 0 && saved_off[i] >= 0) lseek(fds[i], (off_t)saved_off[i], SEEK_SET);
+    for (int k = 0; k < KEEP_MAX; k++)       /* the kept handles of KEEP_NAME (below) */
+        if (kept[k].path && saved_keep_off[k] >= 0) lseek(kept[k].fd, (off_t)saved_keep_off[k], SEEK_SET);
+}
+#else
+static void child_write_note(uint32_t i, int fd) { (void)i; (void)fd; }
+#endif
+
 static char *fd_name[MAX_FILES];              /* the game's name, access and disposition of that handle */
 static uint32_t fd_access[MAX_FILES], fd_disposition[MAX_FILES];
 static int keep_depth;
@@ -718,6 +782,8 @@ static int is_std(uint32_t h) { return h >= STD_HANDLE_BASE + 10 && h <= STD_HAN
 /* CreateFileA(name, access, share, security, disposition, flags, template) */
 RT_IMPORT(CreateFileA)
 {
+    match_par_worker_stop("a file call (CreateFileA)");
+    win_work_pump();
     const char *name = win_str(rt_arg(0));
     uint32_t access = rt_arg(1), disposition = rt_arg(4);
     char h[2048], u[2048];
@@ -833,6 +899,8 @@ RT_IMPORT(CreateFileA)
 /* ReadFile(handle, buffer, count, &read, overlapped) */
 RT_IMPORT(ReadFile)
 {
+    match_par_worker_stop("a file call (ReadFile)");
+    win_work_pump();
     uint32_t h = rt_arg(0), buf = rt_arg(1), count = rt_arg(2), done = rt_arg(3);
     int fd = fd_of(h), m = mem_slot(h);
     uint32_t got = 0;
@@ -843,6 +911,7 @@ RT_IMPORT(ReadFile)
         if (got) memcpy(g_mem + buf, f->data + mem_pos[m], got);
         mem_pos[m] += got;
     } else if (fd >= 0) {
+        native_touch(buf, count);              /* the check of native.h: no read-only page for the kernel */
         while (got < count) {
             long r = host_read(fd, g_mem + buf + got, count - got);
             if (r <= 0) break;
@@ -861,10 +930,13 @@ RT_IMPORT(ReadFile)
 /* WriteFile(handle, buffer, count, &written, overlapped) */
 RT_IMPORT(WriteFile)
 {
+    match_par_worker_stop("a file call (WriteFile)");
+    win_work_pump();
     uint32_t h = rt_arg(0), buf = rt_arg(1), count = rt_arg(2), done = rt_arg(3);
     int fd = fd_of(h);
     uint32_t put = 0;
     if (fd >= 0) {
+        child_write_note((h - FILE_BASE) / 4, fd);
         int64_t at = host_seek(fd, 0, SEEK_CUR);
         if (at >= 0 && at + count > WRITE_LIMIT) {
             const char *path = fd_path[(h - FILE_BASE) / 4];
@@ -876,6 +948,7 @@ RT_IMPORT(WriteFile)
             rt_ret_stdcall(0, 5);
             return;
         }
+        native_file_undo_note(fd_path[(h - FILE_BASE) / 4], fd, at, count);   /* the check of native.h */
         while (put < count) {
             long r = host_write(fd, g_mem + buf + put, count - put);
             if (r <= 0) break;
@@ -1277,10 +1350,35 @@ static void find_add_dir(Find *f, const char *host, const char *mask, int is_roo
     host_closedir(d);
 }
 
-RT_IMPORT(FindFirstFileA)
+/* The load list shows the newest save first (0.8.0 slice 19, issue 78): a find of the mask *.sav puts its names in
+ * the order of save_order.h. The file dialog 0x58f7c0 lists them in the order of the find. */
+typedef struct { char *name, *path; SaveEntry e; } SortRow;
+
+static int sort_row_cmp(const void *a, const void *b)
 {
-    const char *pattern = win_str(rt_arg(0));
-    uint32_t data = rt_arg(1);
+    return save_order_cmp(&((const SortRow *)a)->e, &((const SortRow *)b)->e);
+}
+
+static void find_sort_newest(Find *f)
+{
+    if (f->count < 2) return;
+    SortRow *rows = calloc((size_t)f->count, sizeof *rows);
+    if (!rows) return;
+    for (int i = 0; i < f->count; i++) {
+        HostStat st;
+        rows[i].name = f->names[i];
+        rows[i].path = f->paths[i];
+        rows[i].e.name = f->names[i];
+        if (host_stat(f->paths[i], &st) == 0) rows[i].e.mtime = st.mtime, rows[i].e.mtime_ns = st.mtime_ns;
+    }
+    qsort(rows, (size_t)f->count, sizeof *rows, sort_row_cmp);
+    for (int i = 0; i < f->count; i++) f->names[i] = rows[i].name, f->paths[i] = rows[i].path;
+    free(rows);
+}
+
+/* A find for a Windows pattern: NULL with win_last_error set when the folder is missing or nothing matches. */
+static Find *find_open(const char *pattern)
+{
     char full[1024], dirpart[1024], h[2048], u[2048];
     full_path(pattern, full, sizeof full);
     char *slash = strrchr(full, '\\');
@@ -1292,8 +1390,7 @@ RT_IMPORT(FindFirstFileA)
     if (!f) rt_fatal("too many finds");
     if (!win_paths(dirpart, h, u, sizeof h) || !(is_dir(u) || is_dir(h))) {
         win_last_error = ERROR_PATH_NOT_FOUND;
-        rt_ret_stdcall(INVALID_HANDLE, 2);
-        return;
+        return NULL;
     }
     f->used = 1;
     int is_root = strlen(dirpart) <= 3;
@@ -1306,12 +1403,56 @@ RT_IMPORT(FindFirstFileA)
     if (!f->count) {
         free_find(f);
         win_last_error = ERROR_FILE_NOT_FOUND;
+        return NULL;
+    }
+    if (!strcasecmp(mask, "*.sav")) find_sort_newest(f);
+    return f;
+}
+
+RT_IMPORT(FindFirstFileA)
+{
+    win_work_pump();
+    uint32_t data = rt_arg(1);
+    Find *f = find_open(win_str(rt_arg(0)));
+    if (!f) {
         rt_ret_stdcall(INVALID_HANDLE, 2);
         return;
     }
     fill_find_data(f, data, 0);
     f->next = 1;
-    rt_ret_stdcall(FIND_BASE + 4 * (uint32_t)i, 2);
+    rt_ret_stdcall(FIND_BASE + 4 * (uint32_t)(f - finds), 2);
+}
+
+/* 1 when the file has the header that the list tests (save_order.h save_header_ok). */
+static int save_file_header_ok(const char *host)
+{
+    FILE *fp = host_fopen(host, "rb");
+    unsigned char h[12];
+    size_t got = fp ? fread(h, 1, sizeof h, fp) : 0;
+    if (fp) fclose(fp);
+    return save_header_ok(h, got);
+}
+
+/* The newest saved game of a Windows folder that the button Restore Last Saved Game can load: the first name of the
+ * find for *.sav (newest first) that the list would show (a .sav with the archive header: check_saved_game_file
+ * 0x838e10 at 0x58fd7b) and that accept (when not NULL) takes for its Windows path. Its file name goes in name.
+ * 1 when there is one, 0 when not. */
+int win_newest_save(const char *winfolder, char *name, size_t room, int (*accept)(const char *winpath))
+{
+    char pattern[1100], path[0x104];
+    if (!save_join(pattern, sizeof pattern, sizeof pattern, winfolder, "*.sav")) return 0;
+    Find *f = find_open(pattern);
+    if (!f) return 0;
+    int found = 0;
+    for (int i = 0; i < f->count && !found; i++) {
+        if (!save_loadable_name(f->names[i]) || strlen(f->names[i]) >= room) continue;
+        if (!save_join(path, sizeof path, sizeof path, winfolder, f->names[i])) continue;
+        if (is_dir(f->paths[i]) || !save_file_header_ok(f->paths[i]) || (accept && !accept(path))) continue;
+        snprintf(name, room, "%s", f->names[i]);
+        found = 1;
+    }
+    free_find(f);
+    return found;
 }
 
 static Find *find_of(uint32_t h)

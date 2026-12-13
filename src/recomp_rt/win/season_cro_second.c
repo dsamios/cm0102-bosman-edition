@@ -74,6 +74,8 @@
  * the First Division gets the points of the middle club, so an old save's reserve side is still there at the next
  * change). */
 #include "win.h"
+#include "season_english.h"
+#include "season_cro_po.h"
 #include "season.h"
 #include "season_clubs.h"
 #include "season_names.h"
@@ -137,7 +139,7 @@ static int croatian(uint32_t club) { return st_readable(club) && st_nation_is(cl
 
 static uint32_t division_of(uint32_t club) { return rd32(g_mem, club + ST_CLUB_DIVISION); }
 
-static const char *name_of(uint32_t club) { return win_str(club + ST_CLUB_NAME); }
+static const char *name_of(uint32_t club) { return season_english_field(club, ST_CLUB_NAME); }
 
 /* 0 the First Division, 1 North or South, LEVELS any other. */
 static int level_of(uint32_t div)
@@ -294,6 +296,8 @@ RT_WRAP(005150f0, cro_second_chain)
         st_shift_up(st_league_of(KEY_NORTH), barred_up, TAG, "at the season change", log_on());
         st_shift_up(st_league_of(KEY_SOUTH), barred_up, TAG, "at the season change", log_on());
     }
+    season_cro_po_chain();                           /* 0.7.4: the Druga HNL of 2005/06 (season_cro_po.c) */
+    if (rt_unwinding) return;
     char *was_a1 = log_on() ? calloc((size_t)count, 1) : NULL;
     uint32_t a1 = st_comp_of(KEY_A1);
     for (int i = 0; was_a1 && i < count; i++) was_a1[i] = division_of(table + (uint32_t)i * ST_CLUB_SIZE) == a1;

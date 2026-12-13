@@ -7,6 +7,7 @@ Usage:
     python3 tests/seasons/soak_run.py <cm0102_recomp> <game folder> --keep <folder> [--start 2001] [--last 2027]
         [--seed 1] [--nations all|England,...] [--database <folder>] [--changing-rules on|off] [--leg-days 365]
         [--extra regional,c2,spain,...] [--timeout 14400] [--env NAME=VALUE ...] [--checkpoints 10]
+        [--set key=value ...]
 
 The legs. Leg 0 makes the game (tests/seasons/rules_report_check.py: the steps of a new game, the season jump to
 --last, the rules report) with RECOMP_SAVE_AFTER_DAYS=<leg days>: at the first human turn that many game days after
@@ -29,12 +30,14 @@ with one line per leg (leg, the season it starts in, the result, seconds, the fi
 
 --env sets a test variable for every leg, for example --env RECOMP_TIER_A=1 (the Tier A switch, 0.6.2 slice 3) or
 --env RECOMP_DATE_JUMP=1. --checkpoints N keeps a checkpoint save in each July of a year that N divides, and the last
-save. When a leg passes, the script deletes the loaded copy of the leg before it, and that leg's save if it is not a
+save. --set adds a line "key = value" to settings.txt of every leg, for example --set regen_fixes=on (a rule option
+acts in the new game of leg 0, which keeps it). When a leg passes, the script deletes the loaded copy of the leg before it, and that leg's save if it is not a
 checkpoint save. So a run to 2300 keeps one save a decade. (With --leg-days 365 each save comes in July.)
 
 A leg of Select All takes about 20 to 60 minutes on a loaded machine (a 2001 game to 2027/28: 27 legs). The script
 starts one game at a time and waits while /Users/max/Projects/cm0102/run-logs/HOLD exists, while 15 or more games
-run on this Mac, or while the load of the last minute is 24 or more.
+run on this Mac, or while the load of the last minute is 24 or more (SOAK_MAX_GAMES and SOAK_MAX_LOAD change the two
+limits).
 """
 import os
 import shutil
@@ -70,12 +73,20 @@ def arg(argv, name, default=None):
 
 
 def wait_for_room():
-    """Waits until the HOLD file is gone, fewer than 15 games run and the load is below 24."""
+    """Waits until the HOLD file is gone, fewer than SOAK_MAX_GAMES games run (default 15) and the load is below
+    SOAK_MAX_LOAD (default 24)."""
+    max_games = int(os.environ.get("SOAK_MAX_GAMES", "15"))
+    max_load = float(os.environ.get("SOAK_MAX_LOAD", "24"))
     while True:
         games = subprocess.run(["pgrep", "-x", "cm0102_recomp"], capture_output=True, text=True).stdout.split()
-        if len(games) < 15 and os.getloadavg()[0] < 24 and not os.path.exists(HOLD):
+        if len(games) < max_games and os.getloadavg()[0] < max_load and not os.path.exists(HOLD):
             return
         time.sleep(30)
+
+
+def first_failed(log):
+    """The first FAILED line of a log (a draw that the game could not make, rules_report_check.FAILED_LINE), or None."""
+    return next(iter(rrc.failed_lines(log)), None)
 
 
 def first_box(log):
@@ -106,6 +117,7 @@ def play(args, env, log, timeout):
     return code, time.time() - start, box or first_box(log)
 
 
+LEG_SETTINGS = []   # (key, value) lines of settings.txt from --set
 LEG_ENV = {}        # --env NAME=VALUE: test variables for every leg
 
 
@@ -129,13 +141,16 @@ def folders(work):
 
 def settings(user, rules, database, option="3.9.68"):
     import custom_database_run as cdr
-    lines = ["display = classic", f"changing_rules = {rules}", "faster_days = on"]
+    # sound = off: the intro of each leg takes 5.5 s in place of 20 s (the game waits for its sounds, 0x5cce15), and
+    # the game is the same (docs/research/2026-12-05-speed-hotspots.md).
+    lines = ["display = classic", f"changing_rules = {rules}", "faster_days = on", "sound = off"]
     if database:                               # a leg with a database never falls back to the base data
         database = rrc.database_folder(database)
         cdr.copy_data(database, os.path.join(user, "Databases", os.path.basename(database)))
         lines.append("database = folder:" + os.path.basename(database))
     else:
         lines.append("database = " + option)   # 3.9.68, or 3.9.60 / 3.9.65 (RECOMP_DATA_DIR names the data)
+    lines += [f"{k} = {v}" for k, v in LEG_SETTINGS]
     with open(os.path.join(user, "settings.txt"), "w") as f:
         f.write("\n".join(lines) + "\n")
 
@@ -162,11 +177,24 @@ def new_game_leg(o, work, save_days):
                                        os.path.join(work, "stderr.txt"), o["timeout"]))
 
 
+SHAPES = ".shapes"   # the shape notes of a save (season_shape_save): the format-row check of a loaded leg needs them
+
+
+def copy_save(src, dst, move=False):
+    """Copies (or moves) a save and its shape notes file <save>.shapes, if it has one. Without the notes a leg that
+    loads the save reports no piece that a set-up noted before the save, and its format rows fail (season_shape.h)."""
+    (shutil.move if move else shutil.copyfile)(src, dst)
+    if os.path.exists(src + SHAPES):
+        (shutil.move if move else shutil.copyfile)(src + SHAPES, dst + SHAPES)
+    elif os.path.exists(dst + SHAPES):
+        os.remove(dst + SHAPES)
+
+
 def load_leg(o, work, save, save_days):
     import fixtures
     user, home, shots = folders(work)
     settings(user, o["rules"], o["database"], o.get("option", "3.9.68"))
-    shutil.copyfile(save, os.path.join(user, "soak.sav"))
+    copy_save(save, os.path.join(user, "soak.sav"))
     # The save was made on holiday, so the loaded game goes on by itself and shows no first news to wait for.
     load = smoke_run.without_intro_click(fixtures.LOAD_STEPS)
     steps = [x for x in load if x != "wait first-news"] + [f"{o['timeout'] * 1000} quit"]
@@ -203,6 +231,8 @@ def main(argv):
         if a == "--env" and i + 1 < len(argv) and "=" in argv[i + 1]:
             name, value = argv[i + 1].split("=", 1)
             LEG_ENV[name] = value
+        if a == "--set" and i + 1 < len(argv) and "=" in argv[i + 1]:
+            LEG_SETTINGS.append(tuple(x.strip() for x in argv[i + 1].split("=", 1)))
     if o["last"] < o["start"]:
         print("soak_run.py: --last is before --start")
         return 2
@@ -234,6 +264,8 @@ def main(argv):
             result = f"code {code}"
         elif save_days and not os.path.exists(saved):
             result = "no save"
+        elif first_failed(os.path.join(work, "stderr.txt")):
+            result, box = "failed draw", first_failed(os.path.join(work, "stderr.txt"))
         with open(summary, "a") as f:
             f.write(f"{leg}\t{season}/{(season + 1) % 100:02d}\t{result}\t{took:.0f}\t{box or ''}\n")
         print(f"leg {leg} ({season}/{(season + 1) % 100:02d}): {result} after {took:.0f} s{': ' + box if box else ''}",

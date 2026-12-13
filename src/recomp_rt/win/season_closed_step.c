@@ -1,5 +1,6 @@
 /* The season change of a closed league in the running game (season_closed_step.h). */
 #include "win.h"
+#include "season_english.h"
 #include "season.h"
 #include "season_change.h"
 #include "season_closed.h"
@@ -39,6 +40,15 @@ static uint32_t spare_division(uint32_t key)
     return k >= 0 ? rd32(g_mem, COMPS) + (uint32_t)k * COMP_SIZE : 0;
 }
 
+#define KEY_ALL_STARS_EAST 0x9d00a4u
+#define KEY_ALL_STARS_WEST 0x9d00a8u
+
+int season_closed_all_star(uint32_t club)
+{
+    uint32_t id = rd32(g_mem, club);
+    return id == rd32(g_mem, KEY_ALL_STARS_EAST) || id == rd32(g_mem, KEY_ALL_STARS_WEST);
+}
+
 int season_closed_step(uint32_t rec, const char *league, const char *tag, int season, int edition, int want)
 {
     uint32_t table = rd32(g_mem, CLUBS), nation = rd32(g_mem, rec + REC_NATION);
@@ -54,7 +64,7 @@ int season_closed_step(uint32_t rec, const char *league, const char *tag, int se
     for (int i = 0; i < count; i++) {
         uint32_t c = table + (uint32_t)i * CLUB_SIZE;
         int in_league = rd32(g_mem, c + CLUB_DIVISION) == rec;
-        const char *name = win_str(c + CLUB_NAME), *short_name = win_str(c + CLUB_SHORT);
+        const char *name = season_english_field(c, CLUB_NAME), *short_name = season_english_field(c, CLUB_SHORT);
         if (!in_league && rd32(g_mem, c + CLUB_NATION) != nation && !season_closed_abroad(league, name, short_name))
             continue;
         at[n] = c;
@@ -64,6 +74,7 @@ int season_closed_step(uint32_t rec, const char *league, const char *tag, int se
         club[n].human = season_sizes_is_human(c);
         club[n].reserve = season_clubs_reserve_name(name);
         club[n].reputation = (int16_t)rd16(g_mem, c + CLUB_REPUTATION);
+        club[n].all_star = season_closed_all_star(c);
         n++;
     }
     ClosedResult r;

@@ -33,10 +33,12 @@
 #include "win.h"
 #include "season.h"
 #include "season_change.h"
+#include "season_cups.h"
 #include "season_rules.h"
 #include "season_subs_rule.h"
 #include "options.h"
 #include "subs_choice.h"
+#include "season_tie_rules.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -122,9 +124,13 @@ static int lookup(const char *file, int season, int *used, int *bench)
 static void apply(uint32_t comp)
 {
     if (!active() || !rt_readable(comp)) return;
+    /* 0.7.4 slice 7: a knockout stage (Cup_Stage, class file "cup_stage") plays the counts of its competition, the
+     * object of its record (season_ties_competition). The stage copies the competition's +0x49 and +0x4a only when
+     * it is made (Cup_Stage::Cup_Stage 0x522ea5..0x522ebf), so without this a new season's counts missed it. */
     const char *file = season_change_file(comp);
-    if (!strcmp(file, "?")) return;
-    int season = season_of(comp), used, bench;
+    uint32_t owner = season_tie_rules_off() ? (strcmp(file, "?") ? comp : 0) : season_ties_competition(comp, &file);
+    if (!owner) return;
+    int season = season_of(owner), used, bench;
     int mask = lookup(file, season, &used, &bench);
     if ((mask & SEASON_SUBS_USED) && rd8(g_mem, comp + COMP_USED) != (uint32_t)used) {
         if (logging())
@@ -313,6 +319,22 @@ static int defers_to_parent(uint32_t comp)
     return rd32(g_mem, table + rd32(g_mem, rec) * 4u) != 0;
 }
 
+/* RECOMP_SEASON_SUBS_LOG=fixtures: also the packed word of each fixture (bench in bits 0 to 3, used in bits 4 to 7),
+ * with the file of the competition that owns the fixture's object (issue 228: tests/seasons/tie_rules_run.py). */
+static void log_fixture(uint32_t comp, uint32_t fixture)
+{
+    static int on = -1;
+    if (on < 0) on = getenv("RECOMP_SEASON_SUBS_LOG") && !strcmp(getenv("RECOMP_SEASON_SUBS_LOG"), "fixtures");
+    if (!on || rt_unwinding || !rt_readable(comp) || !rt_readable(fixture)) return;
+    const char *file = season_change_file(comp);
+    uint32_t owner = season_tie_rules_off() ? comp : season_ties_competition(comp, &file);
+    if (!owner) owner = comp;
+    int season = season_of(owner);
+    uint32_t w = rd8(g_mem, fixture + 0x4d);
+    fprintf(stderr, "recomp: season subs fixture: %s %d/%02d bench %u used %u\n", file, season, (season + 1) % 100,
+            w & 0xfu, w >> 4);
+}
+
 /* Comp::set_fixture_substitutes 0x48f2d0, thiscall (fixture), ret 4. */
 void o_0048f2d0(void);
 RT_WRAP(0048f2d0, comp_set_fixture_subs)
@@ -322,6 +344,7 @@ RT_WRAP(0048f2d0, comp_set_fixture_subs)
     apply(comp);
     o_0048f2d0();
     if (!deferred) override_fixture(comp, fixture, 0);
+    log_fixture(comp, fixture);
 }
 
 /* AusNsl::set_fixture_substitutes 0x4124e0 (same arguments). */
@@ -332,6 +355,7 @@ RT_WRAP(004124e0, aus_nsl_set_fixture_subs)
     apply(comp);
     o_004124e0();
     override_fixture(comp, fixture, 0);
+    log_fixture(comp, fixture);
 }
 
 /* FraCup and FraLgeCup set_fixture_substitutes 0x5bb100. */
@@ -342,6 +366,7 @@ RT_WRAP(005bb100, fra_cup_set_fixture_subs)
     apply(comp);
     o_005bb100();
     override_fixture(comp, fixture, 0);
+    log_fixture(comp, fixture);
 }
 
 /* GreCup::set_fixture_substitutes 0x5ea3d0, thiscall (fixture), ret 4: the original writes the word (0x77 for
@@ -351,8 +376,17 @@ RT_WRAP(005ea3d0, gre_cup_set_fixture_subs)
 {
     uint32_t comp = cpu.ecx, fixture = rd32(g_mem, cpu.esp + 4);
     o_005ea3d0();
-    if (rt_unwinding || !active() || !rt_readable(comp) || !rt_readable(fixture)) {
+    if (rt_unwinding) return;
+    /* 0.7.4 slice 23: in a season of the cup engine the stage of the fixture is not the class's 10 for its knockout
+     * (season_cup_engine.c): the word of the stage's kind, as the original writes it for round 10 and the others. */
+    int ko = season_cup_engine_ko_fixture(comp, fixture);
+    if (ko >= 0) {
+        uint32_t w = rd16(g_mem, fixture + 0x4d);
+        wr16(g_mem, fixture + 0x4d, (uint16_t)(ko ? (w & 0xff77u) | 0x77u : (w & 0xff37u) | 0x37u));
+    }
+    if (!active() || !rt_readable(comp) || !rt_readable(fixture)) {
         override_fixture(comp, fixture, 0);
+        log_fixture(comp, fixture);
         return;
     }
     const char *file = season_change_file(comp);
@@ -361,11 +395,12 @@ RT_WRAP(005ea3d0, gre_cup_set_fixture_subs)
     uint32_t word = rd16(g_mem, fixture + 0x4d);
     /* Round 10 (0x5ea3d4: the word at fixture +0x30): the original names 7. The table has one count for the season,
      * not one for a round, so round 10 keeps the original's bench. */
-    if ((mask & SEASON_SUBS_BENCH) && (int16_t)rd16(g_mem, fixture + 0x30) != 10)
+    if ((mask & SEASON_SUBS_BENCH) && (ko >= 0 ? !ko : (int16_t)rd16(g_mem, fixture + 0x30) != 10))
         word = (word & ~0xfu) | (uint32_t)bench;
     if (mask & SEASON_SUBS_USED) word = (word & ~0xf0u) | ((uint32_t)used << 4);
     wr16(g_mem, fixture + 0x4d, word);
     override_fixture(comp, fixture, 0);
+    log_fixture(comp, fixture);
 }
 
 /* A friendly does not call set_fixture_substitutes: Friendly::process_friendly_reply 0x5c5f40 makes every friendly

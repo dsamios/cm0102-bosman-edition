@@ -335,15 +335,20 @@ RT_WRAP(006e1090, make_substitutions_count)
  * staff (+0x69) of a bench row (11 or later) whose +0x19 is 0xff, as make_substitutions tests it at 0x6e11f4..0x6e123d.
  * Outside that call the scorer runs unchanged. */
 void o_006e2f20(void);
-RT_WRAP(006e2f20, score_bench_bonus)
+/* teamsel.c's wrap of 0x6e2f20 calls this first. 0 outside a last-opportunity call: the wrap goes on as it would.
+ * Else it runs score (the recompiled or native function, never the memo: the bonus is not one of its arguments),
+ * adds the bonus and gives 1. */
+int rt_subs_score_bonus(void (*score)(void))
 {
     int bonus = bonus_now, row = -1;
-    uint32_t player = bonus ? rt_arg(0) : 0;
-    if (bonus && bonus_rows)
+    if (!bonus) return 0;
+    uint32_t player = rt_arg(0);
+    if (bonus_rows)
         for (int r = 11; r < 26 && row < 0; r++)
             if (rd32(g_mem, bonus_rows + (uint32_t)r * ROW_BYTES + 0x69) == player) row = r;
-    o_006e2f20();
+    score();
     if (row >= 11 && rd8(g_mem, bonus_rows + (uint32_t)row * ROW_BYTES + 0x19) == 0xff) cpu.eax += (uint32_t)bonus;
+    return 1;
 }
 
 /* Tactics_Screen::apply_changes 0x8a80d0, thiscall (), ret 0: the human's queued substitutions on return to the

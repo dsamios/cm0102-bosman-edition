@@ -2,7 +2,8 @@
 src/recomp_rt/win/original_faults.c). The fixes act in every game, the base game too. The test switch
 RECOMP_ORIGINAL_FAULTS=keep turns them all off. "keep:managers", "keep:money", "keep:age", "keep:olympics",
 "keep:ire_super", "keep:nsl", "keep:holiday", "keep:callups", "keep:wc_pots", "keep:confed", "keep:club_regulars",
-"keep:match_numbers", "keep:squad_moves", "keep:squad_loans", "keep:club_keys" or "keep:callup_counts" (or a list:
+"keep:match_numbers", "keep:squad_moves", "keep:squad_loans", "keep:club_keys", "keep:callup_counts", "keep:squad_twice",
+"keep:permit_loans", "keep:close_season", "keep:release_offers" or "keep:fa_verdicts" (or a list:
 "keep:money,age") turns off one group or more.
 
 National managers (fault 26, Q23). `club_can_be_managed` 0x544820 takes a senior national team (club id from club
@@ -48,6 +49,15 @@ trace is in docs/research/2026-10-30-money-64bit.md. Each patch gives the origin
   0x598f92) and the balance less 10m or 15m (0x599135, 0x599185, used at 0x5991d0, 0x5991d6 and 0x599201) keep
   64 bits. Its 23 callers that keep only eax get the budget clamped to 2,147,483,647, so a very rich AI club keeps a
   budget and bids.
+- The funds check of a deal (issue 281): `TRANSFER_MANAGER::check_offer_restrictions` 0x8cfc90 is one of the 23. It
+  rounds the budget in a Cash (`Cash::round` 0x43f4e0 at 0x8cfe51), and the clamped 2,147,483,647 rounds past it, so
+  cdq at 0x8cfe56 made it negative and the human's every deal stopped at "do not currently have enough funds". At
+  0x8cfe56 the check gets the full budget when it was clamped, and the unsigned amount when the round of a budget
+  below the clamp wrapped (money_offer.h).
+- The board's money checks (issue 281, F512): `handle_board_request` 0x6a8810 (the transfer funds request) and
+  `decide_ultimatum_response` 0x6aca50 add ftol of the board record's net transfer spend (+0x38) to the clamped
+  budget (0x6a8e56, 0x6acfa5) and compare the sum signed with an amount from the club reputation. Any net spend
+  above 0 wrapped the sum negative. The checks now add the spend to the full budget (rt_board_funds).
 - The money text: `Cash::get_display_amount` 0x43f460 reads a 32-bit Cash (`fild dword`). The screens that put a
   64-bit amount into a Cash give the full amount to the runtime (rt_cash_wide, for the reads of that site), and
   0x43f460 reads it from there: the club info balance (0x46399c, read once or twice: a long text is formatted again,
@@ -252,6 +262,38 @@ Cottbus II held one player in two squad slots on day 206 of 2007, and pick_team 
 208. Here a wrap of toggle_squad_placement (original_faults.c) leaves a player alone in those two moves while he is on
 loan from one side of a linked pair to the other. A move that the human makes is not changed.
 
+A config loan to the player's own club (fault F117, group squad_loans). player_setup_apply_line 0x7a3a10 reads a
+LOAN line of player_setup.cfg: the player is looked up by name in the squad of the first club (0x7a50f0, the squad
++0xd7 and manager +0xcf of the club whose name matches), but a line with an empty first club ("LOAN" "Andrea" ""
+"Mazia" "" "Sasso Marconi 1924" in December 2025) makes 0x7a50f0 take the first staff row of the whole table with
+those names (0x7a52e1..0x7a536b). The loan club is the first club of the second name (0x7a4e22..0x7a4e6b).
+TRANSFER_MANAGER::add_config_loan 0x8bf400 then signs the loan (0x8bf5b4) after its tests of age, no loan yet, the
+dates and a main contract (0x8bf441..0x8bf50b), with no test that the loan club, or the B side it picks
+(club_get_linked_b_team 0x540a50 at 0x8bf441), is the club the player already plays for. The Update Team databases
+from October 2017 on hold such lines for players that staff.dat already puts at the loan club (Emmanuel Hackman at
+Portimonense in October 2017, Andrea Mazia at Sasso Marconi 1924 in December 2025), and some name one club twice
+(The Town FC in December 2025). Since the dates of player_setup.cfg move into a season game (open item 229,
+player_setup.c) these loans are signed, and sign_loan_contract 0x4d01e0 adds the player to the loan club's squad a
+second time (0x4d041f), so a new game of 2017, 2018, 2019 or 2025 starts with players in two slots of one squad
+(match_man..cpp 1225, daily checks loan_own_club and squad_twice). Here add_config_loan leaves such a line before
+it changes anything (0x8bf4fd, before the contract end moves at 0x8bf511): the player keeps the contract that
+staff.dat gives him.
+
+A config loan of a staff member who is not a player (fault F118, group squad_loans). The same empty first club makes
+0x7a50f0 take the first staff row with the line's names whatever his job: "LOAN" "Marius" "" "Wolf" ""
+"Eintracht Frankfurt" (October 2017) finds a coach at NK Maksimir Zagreb, "LOAN" "Luciano" "" "Herrera" ""
+"Newell's Old Boys" (December 2025) a coach at a Cayman Islands club. The loan puts him in the loan club's squad as a
+player (0x4d041f), and Injury::init_squad_fitness 0x62a920 (0x5cccaa) takes every squad slot with no player data
+(+0x61) out and clears the club +0x39 of such a "player" (0x62aa5d..0x62aa93). He keeps his main contract and has no
+club (Database..cpp 17353, daily check contract_no_club). A wrap of 0x7a50f0 (original_faults.c), for the LOAN call
+at 0x7a4d4c with no club, takes the first row with those names that has player data, or nobody. A LOAN line to a club
+with no nation (+0x53) gives the same state one load later: "LOAN" "Dawid" "" "Janczyk" "PFC Olexandria"
+"Alexandria" (September 2011 ODB) sets his club +0x39 to Alexandria and keeps him in the squad of PFC Olexandria, and
+at each load of a save load_database 0x528540 takes a staff member out of a club with no nation (0x52d23c..0x52d29b),
+as the new game's own load does before the loans. add_config_loan leaves such a line too (the same patch at
+0x8bf4fd), so the player stays at his own club; the night fan-out of 6 December stopped at Database..cpp 17353 at
+0x540ab4 in September 2011 from it.
+
 A club in two key ids (open item 295, group club_keys). remap_club_key_id 0x60ba80 rewrites only the first key id that
 holds a row, so the second key id of C.D. Logrones, C.D. Logrones B, C.D. Badajoz and C.D. Badajoz B keeps its old row
 after database_trim_club_table 0x5267c0 (call 0x526d94). The stale key id then names another club, and
@@ -271,10 +313,58 @@ find_new_fixture_date 0x5ab510 moved its AFC Champions League first leg of 30 Au
 12 September, with 5 of its players in Japan's squad. Here the end of the loop (0x777426) goes back once to the write
 of a run (0x7772f7) with the club of the open run, and the write leaves at 0x777401, where the slot counter at
 esp + 0x13 is 50 only on that pass. Test: tests/seasons/callup_counts_run.py.
+
+One player in two slots of a club squad (fault F322, group squad_twice). database_add_staff_to_club 0x53bd10 puts a
+player (job 0xb) in the first empty slot of club +0xd7 (0x53bfcf..0x53bff7) with no test that a slot holds him
+already, and MATCH_MAN::pick_team 0x6dbc50 stops at its duplicate test (0x6dd3c1, box match_man..cpp 1225) at each
+match of that club. A forum save of 15 October 2156 held a player in slots 8 and 20 of Agios Nikolaos: one contract
+there (no loan), his only moves a free signing at Chania (January 2155) and a transfer from Chania (agreed 9 June,
+moved 11 June 2156). The path that added him twice is not known: the probe below logged no such add in three summers
+from the night checkpoints (2005, 2012, 2020) nor in ten months of that save. The load repair (original_faults.c,
+rt_squad_twice_repair, called by the load wrap of 0x82a9c0 in season.c) clears a second slot, so a save that holds the
+state plays again. The probe at 0x53bfcf only reads: with RECOMP_SQUAD_ADD_LOG=1 or RECOMP_CHECKS it logs an add of a
+player to a squad that holds him, with the callers. Test: tests/seasons/squad_twice_run.py.
+
+A match played on loan counted as a missed game for the work permit (fault F350, issue 203, group permit_loans).
+TRANSFER_MANAGER::update_appearance_clauses_after_match 0x8c39f0 lists the squad players with a permit record, takes
+off the list each one who played (adding a played game) and adds a missed game to each one left who was fit and
+eligible. For a loanee in a match of his loan club the jump at 0x8c3ba6 passes over the take-off, so the match he
+played counts as missed. In a match that counts ([esp + 0x14], set at 0x8c3a79: no friendly) he is taken off the list
+here (0x8c3cb1, the original's own take-off) with no played game.
+See rt_permit_loan_played in original_faults.c. Test: tests/seasons/permit_loans_run.py.
+
+The FA's verdict on a World Cup qualifying campaign (issue 282, faults F513 and F514, group fa_verdicts). At the end
+of a section `MANAGER_MANAGER::review_national_team_performance` 0x6a5610 reads the section's grade (vtable +0x74).
+The African grade 0x911ba0 gives a favourite (predicted 1st) -1 always, also when it wins its group (0x911bcb). The
+Asian grade 0x920260 counts only place code 1 as qualified, but the final groups give their direct places codes 4, 5
+and 7 (set_club_progress 0x914730). Grade -1 or grade 0 of a non-favourite sets the FA confidence to 3500 or less and
+runs the sack test. The fix grades an African favourite by its final place and counts an Asian nation within the
+direct places of its final group (League +0xbe) as qualified. See the RT_WRAPs of 0x911ba0 and 0x920260 in
+original_faults.c. Test: tests/seasons/fa_review_run.py.
+
+A human release of a player under a part-exchange offer (issue 132, fault F435, group release_offers). The yes
+callback 0x4e5610 of the "terminate contract" dialog removes the contract (remove_contract 0x4d0b50 at 0x4e567f) and
+makes the player a free agent (free_transfer_staff 0x8c1af0 at 0x4e56a5), but leaves his open transfer offers. The AI
+release cancels them first (cancel_offers_for_released_player 0x8df9b0 at 0x8c1a5a). An open offer for a player with
+no contract has no selling club, and the next step of the offer (17 places in transfer_manager.cpp, for example
+reject_transfer_offer 0x8bf680, selling club 0 at 0x8bf75a) passes that 0 with each part-exchange player to 0x84aeb0,
+which reads [club] at 0x84aebb: the original's crash "transfer_manager, no player record". Here, when one of the
+player's open offers carries part-exchange players, the human release calls 0x8df9b0 first (0x4e5670), as the AI
+release does. Other releases are as before. Test: tests/seasons/release_offer_run.py (RECOMP_TEST_RELEASE=1).
+
+A club rests from its nation's end although it still plays (GitHub issue 225, fault F340, group close_season).
+key_nation_club_in_season 0x669bd0 gives the season of the club's nation only (table 0xb63d60, start +0x2a, end
++0x39) and reads no fixture. Injury::update_player_fitness 0x62c680 (call at 0x62c976, test at 0x62c9ab) then counts
+each day after the end as a day without training, so the fitness and condition of a club with a European final or a
+play-off final after its nation's end fall until that match. injury_player_in_close_season 0x62ce30 (call at
+0x62cf14, test at 0x62cf1e) puts its players in the close season for 40 days after the end. At both tests a club stays
+in season up to the last match of its chain of competitive matches from its nation's end (win/close_season.c; the
+hook at 0x62c9ab is in fitness_keepers.py). Test: tests/seasons/close_season_run.py and ctest close_season.
 """
 
 # address: (the instruction in the original, C code)
 INSNS = {
+    0x62CF1E: ("jne 0x62cf52", "if (!cc_e(F) || rt_close_season_injury(esi, esp + 8u)) goto L_62cf52;"),
     0x7AB158: ("je 0x7ab167", "if (cc_e(F) && !rt_national_vacancy(edi, 1u)) goto L_7ab167;"),
     0x68FE65: ("je 0x68fe92", "if (cc_e(F) && !rt_national_vacancy(ebp, 2u)) goto L_68fe92;"),
     0x69D0A5: ("je 0x69d110", "if (cc_e(F) && !rt_national_vacancy(ebx, 3u)) goto L_69d110;"),
@@ -316,6 +406,9 @@ INSNS = {
     0x63B2AE: ("jne 0x63b2c6", "if (!cc_e(F) || rt_ire_super_has(esi, edi, ebx)) goto L_63b2c6;"),
     0x5968E8: ("mov edx, dword ptr [0xae23b4]", "rt_max_wage_high(edx, eax); edx = R32(0xae23b4u);"),
     0x597019: ("add ecx, edx", "ecx = rt_max_wage_sum(ecx, edx);"),
+    0x6A8E56: ("add ebp, eax", "ebp = rt_board_funds(0x6a8e48u, ebp, eax, edx);"),
+    0x6ACFA5: ("add ebx, eax", "ebx = rt_board_funds(0x6acf9bu, ebx, eax, edx);"),
+    0x8CFE56: ("cdq", "{ int64_t ob_ = rt_offer_budget(eax); eax = (uint32_t)ob_; edx = (uint32_t)((uint64_t)ob_ >> 32); }"),
     0x411E1C: ("mov eax, dword ptr [esi]", "SYNC(); rt_aus_nsl_new_season(esi); RT_AFTER_CALL(); eax = R32(esi);"),
     0x84B02F: ("je 0x84b0ad", "if (cc_e(F)) { SYNC(); t0 = rt_holiday_predict(ebx, edi, ebp); RT_AFTER_CALL(); if (t0 == 1u) goto L_84b01c; "
                               "if (t0 == 2u) { esi = R32(ebp + 0x52u); goto L_84b0e7; } goto L_84b0ad; }"),
@@ -344,6 +437,17 @@ INSNS = {
     0x777401: ("mov esi, dword ptr [edi + 0x39]", "if ((int8_t)R8(esp + 0x13u) >= 0x32) goto L_77748b; esi = R32(edi + 0x39u);"),
     0x526D99: ("add esp, 8", "rt_club_key_twins(R32(esp), R32(esp + 4u), eax); esp += 8u;"),
     0x4CC03D: ("mov ecx, dword ptr [0xb74350]", "rt_squad_move_set(R32(esp + 0x10u), esi, edi == ebx); ecx = R32(0xb74350u);"),
+    0x8BF4FD: ("mov ecx, dword ptr [0xae1050]",
+               "if (rt_config_loan_refused(edi, R32(esp + 0x10u), R32(esp + 0x8cu))) goto L_8bf66a; ecx = R32(0xae1050u);"),
+    # Fault F350 (issue 203): a match played on loan is not a missed game for the work permit.
+    0x8C3BA6: ("jne 0x8c3cd3", "if (!cc_e(F)) { if (R32(esp + 0x14u) && "
+                               "rt_permit_loan_played(R32(esp + 0x20u), esi, R32(esp + 0x18u))) goto L_8c3cb1; "
+                               "goto L_8c3cd3; }"),
+    # Fault F322 probe, log only (RECOMP_SQUAD_ADD_LOG=1): an add of a player to a squad that already holds him.
+    0x53BFCF: ("lea ecx, [esi + 0xd7]", "rt_squad_add_seen(esi, edi, esp); ecx = esi + 0xd7u;"),
+    # Issue 132, fault F435 (group release_offers): the human release 0x4e5610 cancels the player's offers first when
+    # one carries part-exchange players, as the AI release does at 0x8c1a5a. eax is the staff (0x7ff010 at 0x4e566b).
+    0x4E5670: ("mov ecx, dword ptr [0xae1050]", "SYNC(); rt_release_offers(eax); RT_AFTER_CALL(); ecx = R32(0xae1050u);"),
     # Issue 132, log only (no change of the game): HolFirst::set_club_progress 0x5f73d0 (vtable 0x96b86c slot +0x68)
     # writes progress bytes +0x73..+0x75 of the club's Comp_Stats entry, which Comp_Stats::find_club_entry 0x4a4850
     # gives or NULL. The first lookup (call 0x5f73e1) is read at 0x5f742e, the Eredivisie one (call 0x5f74a7)
